@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Build the Soma press site from docs/press/*.md.
 
 Stdlib only, no dependencies. Run from the repo root:
@@ -138,6 +139,11 @@ EMBED_JS = """// Soma press embed: <div id="soma-press" data-site="xirtus.com" d
   if (!el) return;
   var site = el.getAttribute("data-site") || "";
   var limit = parseInt(el.getAttribute("data-limit") || "5", 10);
+  function esc(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+      return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch];
+    });
+  }
   fetch("https://xirtus.github.io/soma/feed.json")
     .then(function (r) { return r.json(); })
     .then(function (feed) {
@@ -145,9 +151,9 @@ EMBED_JS = """// Soma press embed: <div id="soma-press" data-site="xirtus.com" d
         return !site || p.audiences.indexOf(site) !== -1;
       }).slice(0, limit);
       el.innerHTML = posts.map(function (p) {
-        return '<article class="soma-press-item"><h3><a href="' + p.url + '">' +
-          p.title + '</a></h3><p class="soma-press-date">' + p.date + '</p><p>' +
-          p.summary + '</p></article>';
+        return '<article class="soma-press-item"><h3><a href="' + esc(p.url) + '">' +
+          esc(p.title) + '</a></h3><p class="soma-press-date">' + esc(p.date) + '</p><p>' +
+          esc(p.summary) + '</p></article>';
       }).join("");
     })
     .catch(function () { el.innerHTML = ""; });

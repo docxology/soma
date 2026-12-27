@@ -10,7 +10,6 @@ from pathlib import Path
 import mlx.core as mx
 import mlx.nn as nn
 from mlx.utils import tree_flatten
-from mlx_lm.tuner.losses import kl_div_loss
 from mlx_lm.tuner.trainer import grad_checkpoint, iterate_batches
 from mlx_lm.utils import compute_bits_per_weight, hf_repo_to_path, load
 from mlx_lm.utils import save as _save
@@ -60,10 +59,24 @@ def token_mask(n: int, lengths: mx.array) -> mx.array:
 
 
 def distill_sum(logits, targets, ids, mask, temperature: float = 1.0):
-    """Sum over real tokens of KL(teacher || student), over the teacher's top-k token ids."""
-    logits = mx.take_along_axis(logits, ids, axis=-1)
-    s = 1.0 / temperature
-    kl = kl_div_loss(s * logits.astype(mx.float32), s * targets.astype(mx.float32))
+    """Sum over real tokens of T^2 * KL(teacher_topk || student_full_vocab).
+
+    Student probabilities are normalized over the entire vocabulary before
+    gathering the teacher's top-k ids, so probability mass placed outside the
+    top-k support is penalised instead of silently renormalized away.
+    """
+    if temperature <= 0:
+        raise ValueError(f"temperature must be > 0, got {temperature}")
+    s = 1.0 / float(temperature)
+    logits_f = logits.astype(mx.float32)
+    log_q_full = s * logits_f - mx.logsumexp(s * logits_f, axis=-1, keepdims=True)
+    ids_i = ids.astype(mx.int32)
+    log_q = mx.take_along_axis(log_q_full, ids_i, axis=-1)
+
+    t_scaled = s * targets.astype(mx.float32)
+    log_p = t_scaled - mx.logsumexp(t_scaled, axis=-1, keepdims=True)
+    kl = mx.sum(mx.exp(log_p) * (log_p - log_q), axis=-1)
+    kl = kl * (float(temperature) ** 2)
     return (kl * mask).sum()
 
 

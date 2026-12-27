@@ -76,7 +76,8 @@ def main():
         out = work / "merges" / name
         if not (out / "adapters.safetensors").is_file():
             subprocess.run([sys.executable, str(HERE.parent / "craft_merge.py"), *srcs, "--method", method,
-                            "--rank", str(rank), "--out", str(out), *extra], check=True, stdout=subprocess.DEVNULL)
+                            "--rank", str(rank), "--base", a.base, "--out", str(out), *extra],
+                           check=True, stdout=subprocess.DEVNULL)
     scores_p = work / "scores.json"
     have = json.loads(scores_p.read_text()) if scores_p.is_file() else {}
     todo = [] if "base" in have else []

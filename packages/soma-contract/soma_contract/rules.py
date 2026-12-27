@@ -5,6 +5,20 @@ message and in the test vectors; soma_core::contract (Rust) implements the same 
 Rules run only on documents that already passed their schema."""
 from __future__ import annotations
 
+import math
+
+MAX_SIGN_TEST_N = 1_000_000
+
+
+def _finite(x) -> bool:
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return False
+    try:
+        return math.isfinite(x)
+    except OverflowError:
+        return False
+
+
 # Substrings that mark a metric as speed, time or memory (B2). Matched on the lowercased name.
 SPEED_MARKERS = ("tok_s", "tok/s", "tokens_per_s", "per_second", "per_sec", "latency", "wall", "throughput",
                  "duration", "seconds", "memory", "rss", "ttft")
@@ -18,7 +32,11 @@ def speed_metric(name: str) -> bool:
 def sign_test_p(wins: int, losses: int) -> float:
     """P(X >= wins) for X ~ Binomial(wins + losses, 1/2), without logs or huge numbers:
     terms are binomial coefficients scaled so the middle one is 1, summed in index order."""
+    if isinstance(wins, bool) or isinstance(losses, bool) or wins < 0 or losses < 0:
+        return float("nan")
     n = wins + losses
+    if n > MAX_SIGN_TEST_N:
+        return float("nan")
     if n == 0:
         return 1.0
     m = n // 2
@@ -39,8 +57,23 @@ def sign_test_p(wins: int, losses: int) -> float:
 
 def tolerance_ok(tol: float, p: float, n: int, k: float) -> bool:
     """tol == max(k * sqrt(p (1 - p) / n), 1 / n), compared squared (no square root, as in no_std Rust)."""
-    want = max(k * k * p * (1.0 - p) / n, 1.0 / (n * n))
-    return abs(tol * tol - want) <= 1e-9 * want
+    try:
+        vals = (float(tol), float(p), float(n), float(k))
+    except (OverflowError, TypeError, ValueError):
+        return False
+    tol, p, nf, k = vals
+    if not all(math.isfinite(x) for x in vals) or n <= 0 or tol < 0 or k < 0 or not (0.0 <= p <= 1.0):
+        return False
+    kk = k * k
+    if not math.isfinite(kk):
+        return False
+    want = max(kk * p * (1.0 - p) / nf, 1.0 / (nf * nf))
+    if not math.isfinite(want) or want <= 0.0:
+        return False
+    tol2 = tol * tol
+    if not math.isfinite(tol2):
+        return False
+    return abs(tol2 - want) <= 1e-9 * want
 
 
 LORA_TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
@@ -55,6 +88,9 @@ def _craft(d):
     for i, m in enumerate(d.get("adapter", {}).get("target_modules", [])):
         if m.rsplit(".", 1)[-1] not in LORA_TARGETS:
             out.append(("lora-targets", f"adapter/target_modules/{i}", f"{m!r} is not one of the seven projections"))
+    paths = [f["path"] for f in d["files"]]
+    if len(set(paths)) != len(paths):
+        out.append(("files-unique", "files", "a file path appears twice"))
     files = {f["path"]: f for f in d["files"]}
     organ = d.get("organ")
     if organ is not None and d["kind"] != "organ":
@@ -101,10 +137,22 @@ def bad_relative_path(p: str) -> bool:
 
 def _epoch(d):
     listed = {r["hash"] for r in d.get("receipts", [])}
+    out = []
     sp = d["spine"].get("path")
-    spine = [("spine-path", "spine/path", "must be a relative path inside the bundle")] if sp is not None and bad_relative_path(sp) else []
-    return spine + [("epoch-receipt-listed", f"crafts/{i}/receipt", "the receipt is not listed under receipts")
+    if sp is not None and bad_relative_path(sp):
+        out.append(("spine-path", "spine/path", "must be a relative path inside the bundle"))
+    for key in ("crafts", "handbooks"):
+        for i, item in enumerate(d.get(key, [])):
+            p = item.get("path")
+            if p is not None and bad_relative_path(p):
+                out.append(("spine-path", f"{key}/{i}/path", "must be a relative path inside the bundle"))
+    for i, r in enumerate(d.get("receipts", [])):
+        p = r.get("path")
+        if p is not None and bad_relative_path(p):
+            out.append(("spine-path", f"receipts/{i}/path", "must be a relative path inside the bundle"))
+    out += [("epoch-receipt-listed", f"crafts/{i}/receipt", "the receipt is not listed under receipts")
             for i, c in enumerate(d.get("crafts", [])) if "receipt" in c and c["receipt"] not in listed]
+    return out
 
 
 def _metrics(m, path):
@@ -129,18 +177,28 @@ def _receipt(d):
     res, gate = d["results"], d["gate"]
     out += _metrics(res["baseline"], "results/baseline") + _metrics(res["candidate"], "results/candidate")
     pol = gate["policy"]
+    if not _finite(pol["min_delta"]) or pol["min_delta"] < 0:
+        out.append(("gate-consistent", "gate/policy/min_delta", "min_delta must be a finite non-negative number"))
+    if not _finite(pol["max_regression"]) or pol["max_regression"] < 0:
+        out.append(("gate-consistent", "gate/policy/max_regression", "max_regression must be a finite non-negative number"))
     ok, _ = evaluate_gate(res["baseline"], res["candidate"], res["primary_metric"], pol["min_delta"], pol["max_regression"])
     if gate["passed"] and not ok:
         out.append(("gate-consistent", "gate/passed", "the gate says passed but its own numbers do not satisfy its policy"))
     pt = gate.get("paired")
     if pt is not None:
-        if abs(sign_test_p(pt["wins"], pt["losses"]) - pt["p_value"]) > 1e-9:
-            out.append(("paired-pvalue", "gate/paired/p_value", "does not match the exact sign test on wins and losses"))
-        elif gate["passed"] and pt["p_value"] > pt["alpha"]:
-            out.append(("paired-gate", "gate/passed", "the gate says passed but the paired test is above alpha"))
-        n = d["suite"].get("tasks")
-        if n is not None and pt["wins"] + pt["losses"] + pt["ties"] > n:
-            out.append(("paired-count", "gate/paired", "more paired tasks than the suite has"))
+        wins, losses, ties = pt["wins"], pt["losses"], pt["ties"]
+        counts_ok = all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in (wins, losses, ties))
+        if not counts_ok or wins + losses > MAX_SIGN_TEST_N or not _finite(pt["p_value"]):
+            out.append(("paired-pvalue", "gate/paired/p_value", "paired counts or p_value are outside the supported range"))
+        else:
+            pv = sign_test_p(wins, losses)
+            if not _finite(pv) or abs(pv - pt["p_value"]) > 1e-9:
+                out.append(("paired-pvalue", "gate/paired/p_value", "does not match the exact sign test on wins and losses"))
+            elif gate["passed"] and pt["p_value"] > pt["alpha"]:
+                out.append(("paired-gate", "gate/passed", "the gate says passed but the paired test is above alpha"))
+            n = d["suite"].get("tasks")
+            if n is not None and wins + losses + ties > n:
+                out.append(("paired-count", "gate/paired", "more paired tasks than the suite has"))
     hub = d["attestation"].get("hub")
     if hub is not None:
         if d["attestation"]["level"] != "hub":
@@ -164,6 +222,7 @@ def _egm(d):
     nodes = [n["type"] for n in d["nodes"]]
     if len(set(nodes)) != len(nodes):
         out.append(("egm-ports", "nodes", "a node type is declared twice"))
+    node_set = set(nodes)
     ftypes = [f["type"] for f in d["factors"]]
     if len(set(ftypes)) != len(ftypes):
         out.append(("egm-ports", "factors", "a factor type is declared twice"))
@@ -171,7 +230,7 @@ def _egm(d):
     for i, f in enumerate(d["factors"]):
         for j, port in enumerate(f["ports"]):
             where = f"factors/{i}/ports/{j}"
-            if port["node"] not in nodes:
+            if port["node"] not in node_set:
                 out.append(("egm-ports", where, f"{port['node']!r} is not a declared node type"))
             if j == 0 and ("weight" in port or "bias" in port):
                 out.append(("egm-ports", where, "the first port is the source and reads no tensor"))

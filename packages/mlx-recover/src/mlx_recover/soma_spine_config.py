@@ -201,12 +201,15 @@ class RelativityEgmBlock(nn.Module):
         d_model: int,
         egm_steps: int = 4,
         metric_rank: int | None = None,
+        *,
+        causal: bool = False,
     ) -> None:
         super().__init__()
         if egm_steps < 1:
             raise ValueError(f"egm_steps must be >= 1, got {egm_steps}")
         self.d_model = d_model
         self.egm_steps = egm_steps
+        self.causal = bool(causal)
         rank = metric_rank if metric_rank is not None else min(d_model, 32)
 
         self.coord_scale = mx.ones((4,), dtype=mx.float32) * 0.25
@@ -238,7 +241,22 @@ class RelativityEgmBlock(nn.Module):
         feat = mx.log1p(dc) * self.coord_scale
         raw = self.coord_proj2(nn.silu(self.coord_proj1(feat))).squeeze(-1)
         sym = 0.5 * (raw + raw.transpose(0, 2, 1))
-        return nn.softplus(sym) + 1e-4
+        weights = nn.softplus(sym) + 1e-4
+        if self.causal:
+            idx = mx.arange(seq_len)
+            allowed = idx[None, :] <= idx[:, None]
+            weights = mx.where(allowed[None, :, :], weights, mx.array(0.0, dtype=weights.dtype))
+        return weights
+
+    def _gauge_center(self, u: mx.array) -> mx.array:
+        """Remove the constant-shift gauge; prefix-causal in autoregressive mode."""
+        if not self.causal:
+            return u - mx.mean(u, axis=1, keepdims=True)
+        seq_len = u.shape[1]
+        idx = mx.arange(seq_len, dtype=u.dtype)
+        lower = (idx[None, :] <= idx[:, None]).astype(u.dtype)
+        prefix_sum = mx.matmul(lower[None, :, :], u)
+        return u - prefix_sum / (idx + 1)[None, :, None]
 
     def _apply_laplacian(self, u: mx.array, weights: mx.array) -> mx.array:
         deg = mx.sum(weights, axis=-1, keepdims=True)
@@ -254,7 +272,7 @@ class RelativityEgmBlock(nn.Module):
     def _energy_from_weights(self, u: mx.array, weights: mx.array) -> mx.array:
         seq_len = max(u.shape[1], 1)
         # Center per-sequence gauge so constant shifts u -> u + c cancel cleanly.
-        u_c = u - mx.mean(u, axis=1, keepdims=True)
+        u_c = self._gauge_center(u)
         lu = self._apply_laplacian(u_c, weights)
         mlu = self._apply_metric(lu)
         per_batch = 0.5 * mx.sum(u_c * mlu, axis=(-2, -1)) / float(seq_len)
@@ -281,11 +299,16 @@ class RelativityEgmBlock(nn.Module):
         step_frac = 0.4 + 0.6 * mx.sigmoid(self.step_logit)
 
         for _ in range(self.egm_steps):
-            u_c = u - mx.mean(u, axis=1, keepdims=True)
+            u_c = self._gauge_center(u)
             grad = self._apply_metric(self._apply_laplacian(u_c, weights)) / denom
             h_grad = self._apply_metric(self._apply_laplacian(grad, weights)) / denom
-            g_norm2 = mx.sum(grad * grad, axis=(-2, -1), keepdims=True)
-            g_hg = mx.sum(grad * h_grad, axis=(-2, -1), keepdims=True)
+            if self.causal:
+                # Per-token step size keeps each update independent of future tokens.
+                g_norm2 = mx.sum(grad * grad, axis=-1, keepdims=True)
+                g_hg = mx.sum(grad * h_grad, axis=-1, keepdims=True)
+            else:
+                g_norm2 = mx.sum(grad * grad, axis=(-2, -1), keepdims=True)
+                g_hg = mx.sum(grad * h_grad, axis=(-2, -1), keepdims=True)
             eta = step_frac * (g_norm2 / (g_hg + 1e-8))
             u = u - eta * grad
             energies.append(self._energy_from_weights(u, weights))
@@ -416,7 +439,9 @@ class SomaLt2EgmModel(nn.Module):
         self.core_l1 = GatedDeltaNet2Block(
             d, config.n_heads, rms_norm_eps=config.rms_norm_eps
         )
-        self.core_l2 = RelativityEgmBlock(d, egm_steps=config.egm_steps)
+        self.core_l2 = RelativityEgmBlock(
+            d, egm_steps=config.egm_steps, causal=True
+        )
         self.core_l3 = GatedDeltaNet2SwiGLUBlock(
             d, config.n_heads, d_ff, rms_norm_eps=config.rms_norm_eps
         )

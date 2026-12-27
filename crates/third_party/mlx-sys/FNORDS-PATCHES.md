@@ -1,6 +1,6 @@
 # mlx-sys 0.7.0, patched for Fnords
 
-Upstream: https://github.com/oxideai/mlx-rs (crate `mlx-sys` 0.7.0, MIT OR Apache-2.0).
+Upstream: https://github.com/oxiglade/mlx-rs (crate `mlx-sys` 0.7.0, MIT OR Apache-2.0).
 Used through `[patch.crates-io]` in the workspace `Cargo.toml`.
 
 Why: mlx-sys 0.7.0 builds MLX v0.32.2. On the Fnords DWQ step (Qwen3 tiny, CPU) MLX 0.32.2

@@ -166,22 +166,28 @@ def _validate_lineage_semantics(doc: dict[str, Any]) -> None:
             raise ContractError(f"invalid lineage: duplicate craft hash {ch}")
         craft_parents[ch] = list(c["parents"])
 
-    # 0 = unvisited, 1 = visiting, 2 = done
+    # 0 = unvisited, 1 = visiting, 2 = done (iterative DFS: deep chains must not overflow)
     color: dict[str, int] = {}
-
-    def _dfs_craft(node: str) -> None:
-        color[node] = 1
-        for parent_h in craft_parents.get(node, ()):
-            st = color.get(parent_h, 0)
-            if st == 1:
-                raise ContractError(f"invalid lineage: cycle detected in craft ancestry involving {parent_h}")
-            if st == 0 and parent_h in craft_parents:
-                _dfs_craft(parent_h)
-        color[node] = 2
-
     for ch in craft_parents:
-        if color.get(ch, 0) == 0:
-            _dfs_craft(ch)
+        if color.get(ch, 0) != 0:
+            continue
+        color[ch] = 1
+        stack: list[tuple[str, int]] = [(ch, 0)]
+        while stack:
+            node, idx = stack[-1]
+            parents = craft_parents.get(node, ())
+            if idx < len(parents):
+                parent_h = parents[idx]
+                stack[-1] = (node, idx + 1)
+                st = color.get(parent_h, 0)
+                if st == 1:
+                    raise ContractError(f"invalid lineage: cycle detected in craft ancestry involving {parent_h}")
+                if st == 0 and parent_h in craft_parents:
+                    color[parent_h] = 1
+                    stack.append((parent_h, 0))
+            else:
+                stack.pop()
+                color[node] = 2
 
     # 4. Verify deterministic Merkle root
     expected_root = compute_lineage_merkle_root(doc)

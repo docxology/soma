@@ -53,11 +53,8 @@ try:
 except ImportError:  # pragma: no cover - optional fallback when blake3 package is absent
     _blake3 = None
 
-try:  # Optional integration with soma_harness Plato's Key implementation
-    from soma.platos_key import PLATOS_KEY_FORMAT, PlatosKey
-except ImportError:  # pragma: no cover - standalone mlx-recover usage
-    PLATOS_KEY_FORMAT = "soma.platos_key/0.1"
-    PlatosKey = None  # type: ignore[assignment,misc]
+# Standalone Apache-2.0 implementation of the Plato's Key alignment format.
+PLATOS_KEY_FORMAT = "soma.platos_key/0.1"
 
 
 BLUEPRINT_SCHEMA = "soma.organism_blueprint/0.1"
@@ -1183,8 +1180,15 @@ def _cosine_mean(a: np.ndarray, b: np.ndarray) -> float:
 class OrganFoundry:
     """Declarative Organ Foundry & Surgical Spine Sculptor for ``.soma`` bundles."""
 
-    def __init__(self, *, base_dir: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        base_dir: str | Path | None = None,
+        allow_placeholders: bool = False,
+    ) -> None:
         self.base_dir = Path(base_dir) if base_dir is not None else None
+        # Synthetic stubs are opt-in only; default builds must use real artifacts.
+        self.allow_placeholders = bool(allow_placeholders)
 
     # ------------------------------------------------------------------ bundle init & inspection
 
@@ -1863,35 +1867,7 @@ class OrganFoundry:
         out_dir: Path | None = None,
     ) -> dict[str, Any]:
         """Fit a Plato's Key Procrustes/Ridge alignment and optionally persist it."""
-        if PlatosKey is not None:
-            pk = PlatosKey.fit(
-                source_anchors,
-                target_anchors,
-                source_spine=source_spine,
-                target_spine=target_spine,
-                method=method,
-                ridge_lambda=ridge_lambda,
-            )
-            result = {
-                "source_spine": pk.source_spine,
-                "target_spine": pk.target_spine,
-                "source_dim": pk.source_dim,
-                "target_dim": pk.target_dim,
-                "method": pk.method,
-                "train_cosine": pk.train_cosine,
-                "val_cosine": pk.val_cosine,
-                "weight": pk.weight,
-                "source_mean": pk.source_mean,
-                "target_mean": pk.target_mean,
-                "platos_key": pk,
-            }
-            if out_dir is not None:
-                saved = pk.save(Path(out_dir))
-                result["dir"] = saved
-                result["blake3"] = blake3_tree(saved)
-            return result
-
-        # Standalone pure-NumPy fallback matching soma.platos_key
+        # Standalone pure-NumPy implementation (Apache-2.0).
         x = np.asarray(source_anchors, dtype=np.float64)
         y = np.asarray(target_anchors, dtype=np.float64)
         if x.ndim != 2 or y.ndim != 2 or x.shape[0] != y.shape[0] or x.shape[0] < 1:
@@ -2058,9 +2034,14 @@ class OrganFoundry:
                 facts = extract_facts_and_rules(texts, dim=spec.dim, seed=DEFAULT_VSA_SEED)
                 vec = facts.vsa_vector
                 triple_count = len(facts.triples)
-            else:
+            elif self.allow_placeholders:
                 vec = encode_triple_vsa(spec.name, "defined_by", spec.version, dim=spec.dim, seed=DEFAULT_VSA_SEED)
                 triple_count = 1
+            else:
+                raise SwapVerificationError(
+                    f"EGM organ {spec.name!r} has no payload, lobe file, or source texts; "
+                    "refusing to synthesize a placeholder vector"
+                )
 
         if vec.shape != (spec.dim,) or vec.dtype != np.float32:
             raise SwapVerificationError(
@@ -2132,6 +2113,11 @@ class OrganFoundry:
                 tensors = {k: np.ascontiguousarray(v) for k, v in load_safetensors(str(src)).items()}
 
         if not tensors:
+            if not self.allow_placeholders:
+                raise SwapVerificationError(
+                    f"LoRA lobe {spec.name!r} has no adapter weights or payload_vectors; "
+                    "refusing to synthesize random/zero placeholder tensors"
+                )
             rng = np.random.default_rng(abs(hash(spec.name)) % (2**31))
             tensors = {
                 "lora_A": rng.normal(0.0, 0.01, size=(spec.rank, 64)).astype(np.float32),
@@ -2174,11 +2160,18 @@ class OrganFoundry:
             shutil.rmtree(stage_dir)
         stage_dir.mkdir(parents=True, exist_ok=True)
 
-        tensors = (
-            {k: np.ascontiguousarray(v, dtype=np.float32) for k, v in payload_vectors.items()}
-            if payload_vectors
-            else {"predictor.weight": np.eye(min(spec.latent_dim, 64), dtype=np.float32)}
-        )
+        if payload_vectors:
+            tensors = {
+                k: np.ascontiguousarray(v, dtype=np.float32)
+                for k, v in payload_vectors.items()
+            }
+        elif self.allow_placeholders:
+            tensors = {"predictor.weight": np.eye(min(spec.latent_dim, 64), dtype=np.float32)}
+        else:
+            raise SwapVerificationError(
+                f"Critic {spec.kind!r} has no trained payload_vectors; refusing to write "
+                "an identity placeholder predictor"
+            )
         weights_file = stage_dir / "world_jepa.safetensors"
         _atomic_save_safetensors(tensors, weights_file, metadata={"kind": spec.kind})
         weights_hash = blake3_file(weights_file)

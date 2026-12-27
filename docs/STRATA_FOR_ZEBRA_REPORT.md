@@ -2,7 +2,7 @@
 
 ## 1. Executive Summary
 
-Zebra (`github.com/xirtus/Zebra`, inspected read-only at `/Users/xmacbookm5/Projects/Sex/sexwork/zebra-serve`) already contains the structural hooks for sparse Mixture-of-Experts (MoE) execution and tiering—most notably per-expert weight views in `Ffn::Moe` and per-layer routing counters in `State::expert_hits`—but currently executes MoE models as if all experts were memory-resident and runs prompt prefill token-by-token. Meanwhile, Soma's Tier 2 runtime (`soma-core` and `soma-harness`, linked into Vegavis at `/Users/xmacbookm5/Projects/Sex/apps/vegavis`) manages hot-swappable `.craft` LoRA/ΔW overlays and `.organ` / `.egm.safetensors` modules under strict `no_std` and bounded-memory constraints.
+Zebra (`github.com/xirtus/Zebra`, inspected read-only in its separate checkout) already contains the structural hooks for sparse Mixture-of-Experts (MoE) execution and tiering—most notably per-expert weight views in `Ffn::Moe` and per-layer routing counters in `State::expert_hits`—but currently executes MoE models as if all experts were memory-resident and runs prompt prefill token-by-token. Meanwhile, Soma's Tier 2 runtime (`soma-core` and `soma-harness`, linked into the separate Vegavis checkout) manages hot-swappable `.craft` LoRA/ΔW overlays and `.organ` / `.egm.safetensors` modules under strict `no_std` and bounded-memory constraints.
 
 Applying Strata's five paging mechanisms unifies MoE expert tiering in Zebra with Tier 2 `.craft`/`.organ` demand-paging across all three deployment targets:
 
@@ -11,8 +11,8 @@ Applying Strata's five paging mechanisms unifies MoE expert tiering in Zebra wit
 3. **Soma Tier 2 `.craft` / `.organ` Paging (`soma-core` + Vegavis):** Extends `soma-core::route` (`MAX_ON_DEMAND = 4`) with deterministic co-activation placement, TinyLFU eviction, and coalesced prefetching.
 
 Both reference implementations are now implemented and verified in:
-- `no_std` Rust: [strata_pager.rs](file:///Users/xmacbookm5/Projects/soma/macq-src/crates/soma-core/src/strata_pager.rs) (exported as `soma_core::strata_pager` in [lib.rs](file:///Users/xmacbookm5/Projects/soma/macq-src/crates/soma-core/src/lib.rs))
-- Python: [strata_pager.py](file:///Users/xmacbookm5/Projects/soma/macq-src/packages/soma-harness/soma/strata_pager.py) with unit tests in [test_strata_pager.py](file:///Users/xmacbookm5/Projects/soma/macq-src/packages/soma-harness/tests/test_strata_pager.py)
+- `no_std` Rust: [strata_pager.rs](../crates/soma-core/src/strata_pager.rs) (exported as `soma_core::strata_pager` in [lib.rs](../crates/soma-core/src/lib.rs))
+- Python: [strata_pager.py](../packages/soma-harness/soma/strata_pager.py) with unit tests in [test_strata_pager.py](../packages/soma-harness/tests/test_strata_pager.py)
 
 ---
 

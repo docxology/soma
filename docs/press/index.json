@@ -4,7 +4,7 @@
       "slug": "165-keeps-qr-intelligence",
       "title": "165 KEEPs in three days \u2014 detach, Skill-Factory, and intelligence in a QR code",
       "date": "2026-12-15",
-      "summary": "Since the Dec 12 State of the Union, the Soma swarm reported 51 more experiment waves on issue #70: giant-teacher detach with the teacher deleted, kilobyte skill cartridges, a Skill-Factory forging perfect skills in minutes, eight invented programming languages taught from zero prior, and a brand-new language in a 2,384-byte QR code. KEEP #165, failures included.",
+      "summary": "Since the Dec 12 State of the Union, the Soma swarm reported 51 more experiment waves on issue #70: giant-teacher detach with the teacher deleted, kilobyte skill cartridges, a Skill-Factory forging perfect skills in minutes, eight invented programming languages taught from zero prior, and a brand-new language in a 2,384-byte QR code. KEEP #165, failures included. Run receipts are not committed to this repository; run IDs are in issue #70.",
       "audiences": [
         "xirtus.com",
         "andreas.me"
@@ -21,7 +21,7 @@
       "slug": "soma-is-alive",
       "title": "Soma is alive",
       "date": "2026-12-12",
-      "summary": "Soma, our new AI system for the future, had its biggest day yet \u2014 models teaching each other skills in 16 bytes with no English at all, organs transplanted between model families, and a skill download that takes 37.69 milliseconds. The full State of the Union is up, and from now on every sprint ends with a press report.",
+      "summary": "Soma, our new AI system for the future, had its biggest day yet \u2014 models teaching each other skills in 16 bytes with no English at all, organs transplanted between model families, and a skill download that takes 37.69 milliseconds. The full State of the Union is up, and from now on every sprint ends with a press report. Run receipts are not committed to this repository; run IDs are in issue #70.",
       "audiences": [
         "andreas.me"
       ],
@@ -35,7 +35,7 @@
       "slug": "soma-state-of-the-union",
       "title": "Soma State of the Union \u2014 post-Transformer, post-tensor, post-English",
       "date": "2026-12-12",
-      "summary": "In one day of swarm experiments, Soma crossed from a quantization and adapter research project into a unified post-Transformer, post-tensor, post-English AI architecture \u2014 cross-family code telepathy with zero English tokens, a 37.69 ms algebraic skill download, organ transplantation between model families, and 320x-1,008x KV-cache compression, across 150+ logged runs.",
+      "summary": "In one day of swarm experiments, Soma crossed from a quantization and adapter research project into a unified post-Transformer, post-tensor, post-English AI architecture \u2014 cross-family code telepathy with zero English tokens, a 37.69 ms algebraic skill download, organ transplantation between model families, and 320x-1,008x KV-cache compression, across 150+ logged runs. Run receipts are not committed to this repository; run IDs are in issue #70.",
       "audiences": [
         "xirtus.com",
         "andreas.me"

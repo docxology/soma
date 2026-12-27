@@ -29,8 +29,7 @@ in each site's CSS.
 ## Optional upgrade: GitHub Pages edition
 
 `tools/press/build_press.py` builds a standalone press site (index, per-post
-pages, `feed.json`, `rss.xml`). To auto-deploy it to
-`https://xirtus.github.io/soma/` on every press push, add
-`.github/workflows/press.yml` (contents in the pipeline zip / ask an agent
-with workflow permission) and set Settings → Pages → Source: GitHub Actions.
-The browser scrape above works with or without it.
+pages, `feed.json`, `rss.xml`). `.github/workflows/press.yml` auto-deploys it to
+`https://xirtus.github.io/soma/` on every press or builder push; set
+Settings → Pages → Source: GitHub Actions once. The browser scrape above works
+with or without it.

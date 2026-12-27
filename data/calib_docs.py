@@ -30,13 +30,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "evals"))
 sys.path.insert(0, str(HERE))
-from soma_evals import families, prompt  # noqa: E402
+from soma_evals import SMOKE_CHARS, families, prompt  # noqa: E402
 from soma_evals.build import write_task  # noqa: E402
 from soma_evals.task import load_suite, load_task  # noqa: E402
 from synth_re import train_seed  # noqa: E402
-
-SMOKE_CHARS = 12000  # evals/soma_evals/__main__.py; the smoke tier is every task whose prompt fits
-
 
 def _prompt_chars(t):
     return sum(len(m["content"]) for m in prompt.build_messages(t))
@@ -62,12 +59,13 @@ def eligible_tasks(root: Path, exclude_suite: str):
 
 
 def held_seeds(path: Path):
+    if not path.is_file():
+        raise SystemExit(f"holdout file not found: {path}")
     held = set()
-    if path.is_file():
-        for line in path.read_text().splitlines():
-            p = line.split("\t")
-            if p[0] == "seed":
-                held.add((p[1], int(p[2])))
+    for line in path.read_text().splitlines():
+        p = line.split("\t")
+        if p[0] == "seed":
+            held.add((p[1], int(p[2])))
     return held
 
 

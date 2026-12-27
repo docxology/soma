@@ -81,6 +81,14 @@ fn get_f(v: &Value, k: &str, d: f64) -> f64 {
     v.get(k).and_then(|x| x.num()).unwrap_or(d)
 }
 
+fn get_secs(v: &Value, k: &str, d: f64, what: &str) -> Result<u64, String> {
+    let x = v.get(k).and_then(|x| x.num()).unwrap_or(d);
+    if !x.is_finite() || x < 0.0 || x > 7.0 * 24.0 * 3600.0 {
+        return Err(format!("hub.toml: {what}.{k} must be a finite number of seconds in 0..=604800"));
+    }
+    Ok(x as u64)
+}
+
 fn rel(root: &Path, p: &str) -> PathBuf {
     let p = Path::new(p);
     if p.is_absolute() { p.to_path_buf() } else { root.join(p) }
@@ -99,7 +107,7 @@ impl Config {
             craft_arg: str_at(sv, &["craft_arg"]).to_string(),
             cwd: opt_path(sv, "cwd"),
             ready_path: sv.get("ready_path").and_then(|x| x.str()).unwrap_or("/v1/models").to_string(),
-            startup_timeout_s: get_f(sv, "startup_timeout_s", 600.0) as u64,
+            startup_timeout_s: get_secs(sv, "startup_timeout_s", 600.0, "serve")?,
             model: sv.get("model").and_then(|x| x.str()).unwrap_or("default").to_string(),
         };
         if !serve.command.split_whitespace().any(|w| w == "{crafts}") {
@@ -141,13 +149,17 @@ impl Config {
                 max_regression: get_f(x, "max_regression", 0.02),
                 seed: x.get("seed").and_then(|v| v.int()).unwrap_or(0),
                 rotation: str_at(x, &["rotation"]).to_string(),
-                timeout_s: get_f(x, "timeout_s", 6.0 * 3600.0) as u64,
+                timeout_s: get_secs(x, "timeout_s", 6.0 * 3600.0, &format!("suite {}", str_at(x, &["id"])))?,
             });
         }
         if suites.is_empty() {
             return Err("hub.toml: no [[suites]]".into());
         }
         let ch = doc.get("channels");
+        let reproduce_k = hub.get("reproduce_k").and_then(|v| v.num()).unwrap_or(2.0);
+        if !reproduce_k.is_finite() || reproduce_k <= 0.0 {
+            return Err("hub.toml: reproduce_k must be a finite positive number".into());
+        }
         Ok(Config {
             root: root.to_path_buf(),
             id: str_at(hub, &["id"]).to_string(),
@@ -156,7 +168,7 @@ impl Config {
             require_author_signature: hub.get("require_author_signature").and_then(|v| v.bool()).unwrap_or(true),
             authors: hub.get("authors").and_then(|v| v.arr()).map(|a| a.iter().filter_map(|x| x.str()).map(String::from).collect()).unwrap_or_default(),
             listen: hub.get("listen").and_then(|v| v.str()).unwrap_or("127.0.0.1:7878").to_string(),
-            reproduce_k: hub.get("reproduce_k").and_then(|v| v.num()).unwrap_or(2.0),
+            reproduce_k,
             serve,
             bases,
             suites,

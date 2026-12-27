@@ -30,6 +30,26 @@ class ContractError(ValueError):
     """A document or bundle does not satisfy the contract."""
 
 
+def _finite_number(v: Any) -> bool:
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(v)
+    except OverflowError:
+        return False
+
+
+def _nonfinite_paths(v: Any, path: tuple[Any, ...] = ()):
+    if isinstance(v, float) and not math.isfinite(v):
+        yield "/".join(map(str, path))
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            yield from _nonfinite_paths(x, (*path, k))
+    elif isinstance(v, (list, tuple)):
+        for i, x in enumerate(v):
+            yield from _nonfinite_paths(x, (*path, i))
+
+
 # ---------------------------------------------------------------- canonical JSON
 
 def _num(x: float) -> str:
@@ -184,6 +204,9 @@ def check(doc: dict, allow_draft: bool = False) -> tuple[str, list[tuple[str, st
     error, else a rule id from CONTRACT.md (v0.2). Rules run only once the schema passes. Raises
     ContractError if the version or kind is not one this reader speaks."""
     kind, ver = version_of(doc, allow_draft)
+    nonfinite = list(_nonfinite_paths(doc))
+    if nonfinite:
+        return kind, [("schema", p, "is not a finite number") for p in nonfinite]
     v = jsonschema.Draft202012Validator(_schema(kind, ver))
     errs = sorted(v.iter_errors(doc), key=lambda e: list(map(str, e.absolute_path)))
     issues = [("schema", "/".join(map(str, e.absolute_path)), e.message) for e in errs]
@@ -208,8 +231,12 @@ def validate(doc: dict, kind: str | None = None, allow_draft: bool = False) -> s
 def load(path: str | Path, kind: str | None = None, allow_draft: bool = False) -> dict:
     """Read a .toml or .json contract document and validate it."""
     p = Path(path)
+
+    def reject_constant(x: str) -> Any:
+        raise ContractError(f"{p}: invalid JSON constant {x} (NaN and Infinity are not allowed)")
+
     try:
-        doc = tomllib.loads(p.read_text("utf-8")) if p.suffix == ".toml" else json.loads(p.read_text("utf-8"))
+        doc = tomllib.loads(p.read_text("utf-8")) if p.suffix == ".toml" else json.loads(p.read_text("utf-8"), parse_constant=reject_constant)
     except (tomllib.TOMLDecodeError, json.JSONDecodeError) as e:
         raise ContractError(f"{p}: {e}") from e
     validate(doc, kind, allow_draft)
@@ -223,7 +250,7 @@ CRAFT_EXCLUDE = ("craft.toml", "receipts")
 
 def build_craft_files(craft_dir: str | Path) -> list[dict]:
     """The `files` array for a craft directory (everything except craft.toml and receipts/)."""
-    return list_files(craft_dir, exclude=CRAFT_EXCLUDE)
+    return _craft_dir_entries(Path(craft_dir))
 
 
 def craft_hash(craft_dir: str | Path, allow_draft: bool = False) -> str:
@@ -231,6 +258,35 @@ def craft_hash(craft_dir: str | Path, allow_draft: bool = False) -> str:
 
 
 _UNSAFE_SUFFIXES = (".pkl", ".pickle", ".pt", ".pth", ".bin", ".ckpt", ".py", ".pyc", ".so", ".dylib", ".sh", ".joblib")
+
+
+def _craft_dir_entries(root: Path) -> list[dict]:
+    """Every payload file of a craft, rejecting dotfiles, unsafe suffixes, and malformed receipts/ entries."""
+    out = []
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root)
+        rel_s = rel.as_posix()
+        parts = rel.parts
+        if any(part.startswith(".") for part in parts):
+            raise ContractError(f"{root.name}: {rel_s}: dotfiles are not allowed in a craft")
+        if p.is_symlink():
+            raise ContractError(f"symlink not allowed: {rel_s}")
+        if parts[0] == "receipts":
+            if len(parts) == 1 and p.is_dir():
+                continue
+            if len(parts) != 2 or not p.is_file() or not parts[1].endswith(".json"):
+                raise ContractError(f"{root.name}: {rel_s}: receipts must be top-level .json files")
+            continue
+        if len(parts) == 1 and parts[0] == "craft.toml":
+            if p.is_file():
+                continue
+            raise ContractError(f"{root.name}: craft.toml must be a file")
+        if p.is_file():
+            if rel_s.lower().endswith(_UNSAFE_SUFFIXES):
+                raise ContractError(f"{root.name}: {rel_s}: executable or pickle-capable formats are not allowed in a craft")
+            out.append({"path": rel_s, "size": p.stat().st_size, "hash": hash_file(p)})
+    out.sort(key=lambda e: e["path"].encode("utf-8"))
+    return out
 
 
 def verify_craft_dir(craft_dir: str | Path, expect_hash: str | None = None, base_hash: str | None = None,
@@ -286,17 +342,28 @@ def verify_signature(doc: dict, trusted_keys: Iterable[str] | None = None) -> st
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
     sig = doc.get("signature")
-    if not sig:
+    if not isinstance(sig, dict) or not sig:
         raise ContractError("document is not signed")
-    if trusted_keys is not None and sig["public_key"] not in set(trusted_keys):
-        raise ContractError(f"signer {sig['public_key']} is not trusted")
+    pub = sig.get("public_key")
+    if not isinstance(pub, str):
+        raise ContractError("bad signature")
+    if trusted_keys is not None and pub not in set(trusted_keys):
+        raise ContractError(f"signer {pub} is not trusted")
     try:
-        Ed25519PublicKey.from_public_bytes(bytes.fromhex(sig["public_key"][8:])).verify(
-            bytes.fromhex(sig["value"]), _sig_message(doc)
+        if sig.get("alg") != "ed25519" or not pub.startswith("ed25519:"):
+            raise ValueError("bad alg or key")
+        pub_hex = pub[len("ed25519:"):]
+        val = sig.get("value")
+        if not isinstance(val, str) or len(pub_hex) != 64 or len(val) != 128:
+            raise ValueError("bad hex length")
+        if any(c not in "0123456789abcdef" for c in pub_hex + val):
+            raise ValueError("signature hex must be lowercase")
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(pub_hex)).verify(
+            bytes.fromhex(val), _sig_message(doc)
         )
-    except (InvalidSignature, ValueError) as e:
+    except (InvalidSignature, ValueError, TypeError, KeyError) as e:
         raise ContractError("bad signature") from e
-    return sig["public_key"]
+    return pub
 
 
 # ---------------------------------------------------------------- receipts
@@ -304,10 +371,16 @@ def verify_signature(doc: dict, trusted_keys: Iterable[str] | None = None) -> st
 def evaluate_gate(baseline: dict, candidate: dict, primary_metric: str, min_delta: float, max_regression: float) -> tuple[bool, list[str]]:
     """The v0.1 gate rule. Returns (passed, reasons for failure)."""
     reasons = []
+    if not _finite_number(min_delta) or not _finite_number(max_regression):
+        return False, ["gate policy must be finite numbers"]
     if primary_metric not in baseline or primary_metric not in candidate:
         return False, [f"primary metric {primary_metric!r} missing from results"]
+    if not _finite_number(baseline[primary_metric]) or not _finite_number(candidate[primary_metric]):
+        return False, [f"primary metric {primary_metric!r} is not a finite number"]
     eps = 1e-12
-    delta = candidate[primary_metric] - baseline[primary_metric]
+    delta = float(candidate[primary_metric]) - float(baseline[primary_metric])
+    if not math.isfinite(delta):
+        return False, [f"primary metric {primary_metric!r} gained a non-finite amount"]
     if delta + eps < min_delta:
         reasons.append(f"{primary_metric}: gained {delta:+.4f}, needs {min_delta:+.4f}")
     for m, b in sorted(baseline.items()):
@@ -315,8 +388,11 @@ def evaluate_gate(baseline: dict, candidate: dict, primary_metric: str, min_delt
             continue
         if m not in candidate:
             reasons.append(f"{m}: missing from candidate")
-        elif b - candidate[m] > max_regression + eps:
-            reasons.append(f"{m}: dropped {b - candidate[m]:.4f}, limit {max_regression:.4f}")
+        elif not _finite_number(b) or not _finite_number(candidate[m]):
+            reasons.append(f"{m}: not a finite number")
+        elif float(b) - float(candidate[m]) > max_regression + eps:
+            drop = float(b) - float(candidate[m])
+            reasons.append(f"{m}: dropped {drop:.4f}, limit {max_regression:.4f}")
     return not reasons, reasons
 
 
@@ -328,10 +404,25 @@ def build_receipt(*, subject: dict, base: dict, baseline_report: dict, candidate
         validate(r, "eval_report")
     if baseline_report["suite"] != candidate_report["suite"]:
         raise ContractError("baseline and candidate reports are from different suites")
+    if baseline_report["target"].get("sampling") != candidate_report["target"].get("sampling"):
+        raise ContractError("baseline and candidate reports used different sampling settings")
+    base_hash = base.get("hash") if isinstance(base, dict) else None
+    for r in (baseline_report, candidate_report):
+        bh = r["target"].get("base_hash")
+        if bh is not None and bh != base_hash:
+            raise ContractError("baseline and candidate reports are from a different base")
+    if not _finite_number(min_delta) or not _finite_number(max_regression) or min_delta < 0 or max_regression < 0:
+        raise ContractError("gate policy must be finite and non-negative")
     b, c = baseline_report["metrics"], candidate_report["metrics"]
     passed, reasons = evaluate_gate(b, c, primary_metric, min_delta, max_regression)
+    v02 = (
+        baseline_report.get("schema") == "soma.eval_report/0.2"
+        or candidate_report.get("schema") == "soma.eval_report/0.2"
+        or "family" in base
+        or any(k in candidate_report["suite"] for k in ("tier", "shard", "budget"))
+    )
     receipt = {
-        "schema": "soma.receipt/0.1",
+        "schema": "soma.receipt/0.2" if v02 else "soma.receipt/0.1",
         "subject": subject,
         "base": base,
         "suite": candidate_report["suite"],
@@ -349,14 +440,24 @@ def build_receipt(*, subject: dict, base: dict, baseline_report: dict, candidate
     return receipt
 
 
-def check_receipt_matches(receipt: dict, *, subject_hash: str, base_hash: str, allow_draft: bool = False) -> None:
+def check_receipt_matches(receipt: dict, *, subject_hash: str, base_hash: str, allow_draft: bool = False,
+                          trusted_keys: Iterable[str] | None = None) -> None:
     """A receipt only counts for the exact subject and base it names, and its gate must be self-consistent."""
     validate(receipt, "receipt", allow_draft)
+    if "signature" in receipt:
+        verify_signature(receipt, trusted_keys=trusted_keys)
+    elif receipt["attestation"]["level"] == "hub":
+        raise ContractError("hub receipt is not signed")
     if receipt["subject"]["hash"] != subject_hash:
         raise ContractError("receipt is for a different subject")
     if receipt["base"]["hash"] != base_hash:
         raise ContractError("receipt was measured on a different base")
     r, g = receipt["results"], receipt["gate"]
-    ok, _ = evaluate_gate(r["baseline"], r["candidate"], r["primary_metric"], g["policy"]["min_delta"], g["policy"]["max_regression"])
+    policy = g["policy"]
+    if not _finite_number(policy["min_delta"]) or policy["min_delta"] < 0:
+        raise ContractError("receipt gate policy min_delta must be finite and non-negative")
+    if not _finite_number(policy["max_regression"]) or policy["max_regression"] < 0:
+        raise ContractError("receipt gate policy max_regression must be finite and non-negative")
+    ok, _ = evaluate_gate(r["baseline"], r["candidate"], r["primary_metric"], policy["min_delta"], policy["max_regression"])
     if g["passed"] and not ok:
         raise ContractError("receipt says the gate passed but its own numbers do not satisfy its policy")

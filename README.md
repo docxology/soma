@@ -13,8 +13,10 @@ Standard local model setups overwrite checkpoints when fine-tuning, bake exact r
 Soma separates a model deployment into content-addressed parts inside a **`.soma` bundle** (defined in [`CONTRACT.md`](CONTRACT.md)):
 
 - **Immutable base model:** Base weights stay read-only outside the bundle and are referenced by their BLAKE3 tree hash. Multiple bundles can share one copy on disk.
-- **Pinned, unfused adapters (`.craft` / `.lobe`):** Learned capabilities ship as small directories containing `safetensors` + JSON metadata only (no executable code), cryptographically pinned to one exact base model hash.
+- **Pinned, unfused adapters (`.craft`):** Learned capabilities ship as small directories containing `safetensors` + JSON metadata only (no executable code), cryptographically pinned to one exact base model hash.
+- **Runtime engram cartridges (`.lobe`):** A separate format (`soma.lobe/1.0`) written by `crates/soma-runtime/src/engram.rs`: one `egm.safetensors` tensor (`egm_engram_bank`, 4096 × f32 = 16,384-byte payload) plus `lobe.json`. It is not a LoRA adapter `.craft`.
 - **Exact lookup tables (`.handbook`):** Reference specs, struct layouts, register maps, and project invariants live in BLAKE3-verified data files instead of being memorized into weights.
+- **Holographic associative-memory banks (`egm/`):** In-memory HRR banks, typically `(16, 512)` float16 = 16,384 bytes (a third distinct format; see the `egm/` row below).
 - **Verifier-gated epochs and atomic rollback:** Every bundle has an append-only history (`epochs/epoch_NNNN.toml`) behind one mutable pointer (`manifest.toml`). A candidate adapter only enters a new epoch after passing an external verifier (such as a compiler and hidden test suite) and recording a receipt. `soma rollback` flips `manifest.toml` back to any prior epoch atomically.
 
 ---
@@ -52,7 +54,7 @@ my.soma/
 flowchart LR
     SRV["Model Server (any hardware)<br/>Zebra · llama.cpp · vLLM · Ollama · mlx_lm"] <-->|"OpenAI API + optional<br/>craft / adapter mount"| RUN["Runtime &amp; Harness<br/>soma-core · soma-runtime · soma-harness"]
     RUN -->|"Verify hashes, epochs,<br/>and atomic rollback"| BDL[".soma/ Bundle<br/>manifest.toml · epochs/ · crafts/ · handbooks/"]
-    RUN -->|"Run candidate vs. baseline"| EVAL["Deterministic Verifiers<br/>evals/ (cargo test, QEMU, custom commands)"]
+    RUN -->|"Run candidate vs. baseline"| EVAL["Deterministic Verifiers<br/>evals/ (cargo test, custom commands;<br/>QEMU probe scenarios are mock-only)"]
     EVAL -->|"Signed / hashed receipts"| BDL
     OFF["Offline Tools<br/>fnords · soma learn / sleep / tune · egm"] -->|"Produce candidate .craft<br/>and .handbook directories"| BDL
     HUB["soma-hub (static files)<br/>Sandboxed re-verification + Ed25519 receipts"] <-->|"submit / pull"| BDL
@@ -68,7 +70,7 @@ Each directory is self-contained and has its own README explaining what is imple
 
 | Directory | Purpose | Binaries / Library |
 |---|---|---|
-| [`CONTRACT.md`](CONTRACT.md) | Frozen v0.1 / v0.2 specification (plus v0.3 draft) for manifests, epochs, crafts, eval reports, receipts, BLAKE3 hashing, and Ed25519 signing. | Spec |
+| [`CONTRACT.md`](CONTRACT.md) | Frozen v0.1 / v0.2 specification, v0.3 draft, and status of the experimental v1.0 schemas for manifests, epochs, crafts, eval reports, receipts, BLAKE3 hashing, and Ed25519 signing. | Spec |
 | [`crates/soma-core`](crates/soma-core/README.md) | `#![no_std]` (`alloc`) Rust implementation of the contract: opens and verifies `.soma` bundles, checks BLAKE3 hashes and Ed25519 signatures, manages epochs and atomic rollbacks, and routes crafts. Zero default dependencies so it embeds cleanly in OS kernels and apps. | `soma-core` library |
 | [`crates/soma-runtime`](crates/soma-runtime/README.md) | Pure-Rust runtime library and CLI utilities: HTTP/SSE server skeleton, trace harvesting into compact associative memory (`engram`), candidate search/pruning, review queue, and microbenchmarks. | `soma-daemon`, `soma-distill`, `soma-solve`, `soma-review`, `soma-bench`, `soma-gauntlet` |
 | [`crates/fnords-rs`](crates/fnords-rs/README.md) | Rust implementation of the Fnords recipe runner, quality gates, `.craft` packager, receipt builder, and REAP MoE expert pruning. Byte-identical plans and digests with the Python reference. | `fnords`, `fnords-quant` |
@@ -82,7 +84,7 @@ Each directory is self-contained and has its own README explaining what is imple
 | [`packages/soma-harness`](packages/soma-harness/README.md) | Bundle manager and training harness (`soma init`, `status`, `verify`, `promote`, `rollback`, `work`, `sleep`, `learn`, `tune`, `serve`, `audit`, `lineage`, `snapshot`). Never loads model weights itself — talks to any OpenAI-compatible server. | Runs on any OS (Python 3.11+) |
 | [`packages/mlx-recover`](packages/mlx-recover/README.md) | **Fnords** declarative YAML pipeline for mixed-bit quantization, REAP MoE pruning, teacher logit distillation (DWQ), unfused recovery LoRA, and `.craft` export. | Optional MLX backend (Metal GPU on macOS; CPU backend on Linux for tests/small runs) |
 | [`evals/`](evals/README.md) & [`data/`](data/README.md) | 48 deterministic Rust coding tasks (40 real bug fixes from SexOS + 8 generated struct-layout and wire-protocol tasks) verified by compiling and running hidden `cargo test --offline` suites, plus `eval_holdout.tsv` to prevent train/eval leakage. | Any OS with Python 3.11+ & Rust |
-| [`egm/`](egm/README.md) | Experimental **Equilibrium Graph Machines** (typed factor graphs settled by energy minimization) and compact 16 KB holographic associative-memory modules. | NumPy (any CPU) + optional MLX backend |
+| [`egm/`](egm/README.md) | Experimental **Equilibrium Graph Machines** (typed factor graphs settled by energy minimization) and compact holographic associative-memory banks (in-memory `(16, 512)` float16 = 16,384 bytes). | NumPy (any CPU) + optional MLX backend |
 | [`tools/craft_merge`](tools/craft_merge/README.md) | Standalone NumPy + `safetensors` tool for merging multiple LoRA `.craft` adapters trained on the same base (`ta`, `ties`, `dare`, `nu-*`). | Any OS with NumPy |
 
 Related projects: [Zebra](https://github.com/xirtus/Zebra) (pure-Rust inference engine with per-request `.craft` mounting) and [Vegavis](https://github.com/xirtus/Vegavis) (application UI).
@@ -106,18 +108,23 @@ Soma does **not** require Apple hardware or any specific GPU vendor:
 
 Soma contains both production-tested plumbing and active research components. Here is the honest breakdown:
 
-**Verified and tested in CI / local runs:**
+**Implemented and tested in CI or documented local runs** (receipts noted per claim; numbers without an archived receipt are explicit internal runs):
 - **Contract & cross-language parity:** `packages/soma-contract` and `crates/soma-core` agree byte-for-byte on BLAKE3 hashes, canonical JSON, Ed25519 signatures, epoch chains, and promotion/rollback rules (tested via shared vectors on both Linux and macOS).
-- **Deterministic eval suite (`evals/`):** All 48 Rust tasks validate cleanly (baseline fails, reference solution passes) under `cargo test --offline`.
-- **Model compression & recovery (`packages/mlx-recover` / `crates/fnords-rs`):** Uniform 4-bit + DWQ + unfused recovery LoRA on `Qwen3-1.7B` reaches **1.004×** float perplexity at **1,008 MB** (<1/3 float size, measured on a 16 GB M5 laptop in 36 min; raw logs in `docs/macq/fnords-compare-qwen3-1.7b-clean/`).
-- **Nightly training & gating loop (`soma work` + `soma sleep`):** Proven end-to-end on real weights (`0/24 → 10/24 → 14/24` held-out Rust tasks across two cycles), with failed/overfit candidates automatically rejected by the gate.
-- **Static craft hub (`soma-hub`):** `keygen`, `sign-craft`, `init`, `submit`, `serve`, `list`, and `pull` work end-to-end on `soma.craft/0.1` artifacts.
+- **Deterministic eval suite (`evals/`):** All 48 Rust tasks validate in full local runs (baseline fails, reference solution passes) under `cargo test --offline`; CI samples 3 `cargo_test` tasks per push, and no full-suite receipt is archived in-repo.
+- **Model compression & recovery (`packages/mlx-recover` / `crates/fnords-rs`):** Uniform 4-bit + DWQ + unfused recovery LoRA on `Qwen3-1.7B` reaches **1.004×** float perplexity at **1,008 MB** (<1/3 float size, measured on a 16 GB M5 laptop in 36 min; raw logs in `docs/macq/fnords-compare-qwen3-1.7b-clean/`). The "clean" calibration audit in that folder still reports `probe_hits: 5` (`calib_audit.json`), and the earlier **1.002×** run calibrated on sources that included the eval data (`docs/macq/fnords-compare-qwen3-1.7b/`) is superseded and kept only for history.
+- **Nightly training & gating loop (`soma work` + `soma sleep`):** Proven end-to-end on real weights in internal single runs (`0/24 → 10/24 → 14/24` held-out Rust tasks across two cycles), with failed/overfit candidates automatically rejected by the gate. The per-night caveats are in [`packages/soma-harness/README.md`](packages/soma-harness/README.md); raw run receipts are not archived in-repo.
+- **Static craft hub (`soma-hub`):** `keygen`, `sign-craft`, `init`, `submit`, `serve`, `list`, and `pull` work end-to-end on `soma.craft/0.1` artifacts, with end-to-end tests in CI.
 - **LoRA merging (`tools/craft_merge`):** Tested across 4-craft merges (including a documented negative result where 1 of 4 slices hit 85% vs. a 90% target — see [`tools/craft_merge/README.md`](tools/craft_merge/README.md)).
 
 **Experimental / in progress:**
 - **`soma-daemon` generation backend:** The Rust HTTP/SSE daemon (`crates/soma-runtime`) verifies bundles, routes crafts, and serves telemetry, but currently uses a placeholder text generator until wired directly to a live inference engine like Zebra.
-- **`egm/` & associative memory:** Typed factor graphs and 16 KB holographic associative-memory banks are implemented and benchmarked on synthetic/structured tasks (e.g., 85% vs. 42% BiGRU on unseen nested-struct depth, 94.4% Sudoku-hard with 81k params on CPU, 97.7–100% recall on 600–1,500 stored triples in 16 KB), and are still being integrated into general end-to-end coding workflows.
+- **`egm/` & associative memory:** Typed factor graphs and holographic associative-memory banks are implemented and benchmarked on synthetic/structured tasks. These are internal runs (see [`egm/README.md`](egm/README.md) for per-round tables; raw logs are not all archived): 85% vs. 42% BiGRU on unseen nested-struct depth; **94.4%** Sudoku-hard with 81k params on CPU using **16 restarts and rule-checker picks on a 1,800-puzzle subset** (82.8% single pass); and 97.7–100% recall on 600–1,500 stored triples in the 16,384-byte in-memory `(16, 512)` float16 bank. The `soma.craft/0.2` GGUF export path currently writes that bank as a **float32** tensor (32,768 bytes), so an exported GGUF organ is not a 16 KB f16 file; the `.lobe` engram cartridge (4096 × f32 = 16,384 bytes) is yet another format. They are still being integrated into general end-to-end coding workflows.
 - **Latent critic, fast-weight plasticity, and `soma.craft/0.3`:** Implemented in `packages/soma-harness` and `crates/soma-runtime` with unit and microbenchmark suites; large-scale real-model validation is ongoing.
+
+**Negative results and failed runs kept in-repo:**
+- **JEPA world-model picker:** the first Llama-3.2-3B run found no picker difference the sign test could see (held-out R² `-0.15` on struct and `-1.11` on evals; see [`docs/macq/jepa-first/RESULTS.md`](docs/macq/jepa-first/RESULTS.md)).
+- **`soma learn` initial runs:** all three tested bases exited 1 with 0 promoted, 3 discarded by the gate, and 1 error (see [`docs/macq/learn-first-runs/summary.txt`](docs/macq/learn-first-runs/summary.txt)).
+- **QEMU probe tests:** `evals/tests/test_qemu_ecology.py` uses a string-matching Python mock; it does not run QEMU or enforce PKRU. QEMU verification remains roadmap work.
 
 <p align="center">
   <img src="docs/assets/soma-benchmarks.svg" alt="Selected measured subsystem benchmarks" />
@@ -193,8 +200,8 @@ fnords plan packages/mlx-recover/recipes/release-qwen3-0.6b.yaml
 
 Licences are split by component, with a `LICENSE` file in each package:
 
-- **Apache-2.0:** `CONTRACT.md`, `packages/soma-contract`, `crates/soma-core`, `crates/soma-runtime`, `crates/soma-hub`, `packages/mlx-recover`, `crates/fnords-rs`, `evals/` runner, `data/`, and `tools/macq`.
-- **GPL-3.0-or-later:** `packages/soma-harness` and `egm/`.
+- **Apache-2.0:** `CONTRACT.md`, `packages/soma-contract`, `crates/soma-core`, `crates/soma-runtime`, `crates/soma-hub`, `packages/mlx-recover`, `crates/fnords-rs`, `evals/` runner, `data/`, `tools/macq`, `tools/craft_merge`, and `tools/press`.
+- **GPL-3.0-or-later:** `packages/soma-harness`, `egm/`, and `tools/modeling-gate.sh`.
 - **Task data:** SexOS-derived tasks in `evals/tasks/public/` keep their original GPL licences; generated tasks are `CC0-1.0`.
 
 See [`LICENSE.md`](LICENSE.md) for the full table.

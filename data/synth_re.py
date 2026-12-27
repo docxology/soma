@@ -29,19 +29,21 @@ def train_seed(family, i):
     return int.from_bytes(hashlib.sha256(f"soma-train:{family}:{i}".encode()).digest()[:8], "big")
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True)
     ap.add_argument("--count", type=int, default=100, help="examples per family")
     ap.add_argument("--family", action="append", choices=sorted(families.FAMILIES))
     ap.add_argument("--holdout", default=str(HERE / "eval_holdout.tsv"))
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
+    holdout = Path(a.holdout)
+    if not holdout.is_file():
+        raise SystemExit(f"holdout file not found: {holdout}")
     held = set()
-    if Path(a.holdout).is_file():
-        for line in Path(a.holdout).read_text().splitlines():
-            p = line.split("\t")
-            if p[0] == "seed":
-                held.add((p[1], int(p[2])))
+    for line in holdout.read_text().splitlines():
+        p = line.split("\t")
+        if p[0] == "seed":
+            held.add((p[1], int(p[2])))
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     n = 0
     with open(a.out, "w") as f, tempfile.TemporaryDirectory() as tmp:

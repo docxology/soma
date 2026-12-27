@@ -67,7 +67,7 @@ flowchart TB
 
 ## 3. Parallel Fan-Out Execution Manifest
 
-Three strictly isolated tracks dispatched concurrently to `flash` agents inside `/Users/xmacbookm5/Projects/soma/macq-src`:
+Three strictly isolated tracks dispatched concurrently to `flash` agents inside the Soma workspace checkout:
 
 | Track | Agent Role | Owned Files (Zero Collision) | Acceptance Criteria |
 | :--- | :--- | :--- | :--- |

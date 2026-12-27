@@ -1,0 +1,44 @@
+name: press
+# Build the standalone Soma Press site from docs/press/*.md and deploy it to GitHub Pages
+# (https://xirtus.github.io/soma/) on every press or builder change.
+on:
+  pull_request:
+    paths: ['docs/press/**', 'tools/press/**', '.github/workflows/press.yml']
+  push:
+    branches: [main]
+    paths: ['docs/press/**', 'tools/press/**', '.github/workflows/press.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Press builder tests
+        run: python -m unittest discover -s tools/press/tests -v
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: test
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/configure-pages@v5
+      - name: Build the press site
+        run: python3 tools/press/build_press.py --out dist-press
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: dist-press}
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -9,10 +9,13 @@ Snapshot 15 Dec 2026.
   KEEP #165, 244 GPU runs claimed.
 - Dec 12 State of the Union:
   `docs/press/2026-12-12-soma-state-of-the-union.md` in the repo.
-- Receipt files named in reports: `soma-next/moonshot/*.json` (lane-local
-  until committed), Rust runtime under `macq-src/crates/soma-runtime/`
-  as named in reports, `soma-next/moonshot/colab_20261214/handoff.json`
-  for the Polyamour A100 archive.
+- Receipts named in reports were **lane-local and not committed** to this
+  repository at snapshot time: `soma-next/moonshot/*.json` and
+  `soma-next/moonshot/colab_20261214/handoff.json` (the Polyamour A100
+  archive) lived in unarchived working folders. The runtime code in the
+  repo is `crates/soma-runtime/`; the reports' `macq-src/` prefix was a
+  lane-local checkout name. Do not treat those paths as repo files until
+  receipts are archived under `docs/macq/`.
 - SexOS: https://github.com/Xaebia/sexos — Soma integration PRs
   #1442, #1444, #1445, #1448, #1454 (11 Dec 2026).
 - Models named: DeepSeek-R1-Distill-Qwen-1.5B, Qwen2.5/Qwen3 family,

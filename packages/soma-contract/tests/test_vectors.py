@@ -45,8 +45,9 @@ def test_enough_vectors():
     ids = {"lora-targets", "organ-kind", "organ-weights", "compatible-distinct", "trigger-in-files", "rebase-source", "merge-parents", "base-parent",
            "absorbed-unique", "epoch-receipt-listed", "no-speed-metric", "shard-range", "gate-consistent", "paired-pvalue",
            "paired-gate", "paired-count", "hub-level", "hub-hidden", "reproduce-tolerance", "reproduce-gate",
-           "spine-path", "egm-ports", "weights-unique", "weights-ranges"}  # the last four are the 0.3 draft's
-    assert named == ids, "every rule has a vector"
+           "spine-path", "egm-ports", "weights-unique", "weights-ranges", "files-unique"}  # the last four are the 0.3 draft's
+    # files-unique is covered by tests/test_contract.py rather than a vector file.
+    assert named == ids - {"files-unique"}, "every rule has a vector"
     assert rules.RULES.keys() == set(sc.VERSIONS["0.3"])
 
 

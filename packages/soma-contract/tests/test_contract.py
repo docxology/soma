@@ -112,6 +112,40 @@ def test_gate_rule():
     assert not sc.evaluate_gate({"a": 0.5}, {"a": 0.5}, "a", 0.01, 0.0)[0]
 
 
+def test_dotfiles_and_bad_receipt_entries_rejected(tmp_path):
+    d = tmp_path / "c.craft"
+    shutil.copytree(CRAFT, d)
+    (d / ".DS_Store").write_text("x")
+    with pytest.raises(sc.ContractError, match="dotfiles"):
+        sc.verify_craft_dir(d)
+    (d / ".DS_Store").unlink()
+    (d / "receipts" / "notes.txt").write_text("x")
+    with pytest.raises(sc.ContractError, match="top-level .json"):
+        sc.verify_craft_dir(d)
+
+
+def test_receipt_hub_signature_and_negative_policy_rejected():
+    craft = sc.load(CRAFT / "craft.toml")
+    r = json.loads((CRAFT / "receipts" / "self.json").read_text())
+    hub = {**r, "attestation": {**r["attestation"], "level": "hub"}}
+    with pytest.raises(sc.ContractError, match="hub receipt is not signed"):
+        sc.check_receipt_matches(hub, subject_hash=sc.content_hash(craft), base_hash=craft["base"]["hash"])
+    neg = {**r, "gate": {**r["gate"], "policy": {**r["gate"]["policy"], "min_delta": -0.5}}}
+    with pytest.raises(sc.ContractError, match="non-negative"):
+        sc.check_receipt_matches(neg, subject_hash=sc.content_hash(craft), base_hash=craft["base"]["hash"])
+
+
+def test_files_unique_and_nonfinite_validation():
+    vec = json.loads((Path(__file__).parent.parent / "vectors" / "valid" / "v02-craft-organ.json").read_text())
+    doc = dict(vec["doc"])
+    doc["files"] = list(doc["files"]) + [doc["files"][0]]
+    _, issues = sc.check(doc)
+    assert any(rule == "files-unique" for rule, _, _ in issues)
+    manifest = sc.load(DEMO / "manifest.toml")
+    _, issues = sc.check({**manifest, "ext": {"x": float("nan")}})
+    assert any("finite" in msg for _, _, msg in issues)
+
+
 def test_base_hash_leaves_out_the_documents_that_describe_the_folder(tmp_path):
     """A2: base.toml states the folder's hash, so it is not part of it; the same for weights.toml (0.3 draft).
     A folder without them hashes as before, so no existing base hash changes."""

@@ -15,33 +15,33 @@
   <text x="46" y="98" fill="#93a4bf" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">FNORDS 4-BIT + DWQ + LORA</text>
   <text x="46" y="126" fill="#38bdf8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="22" font-weight="700">1.004x</text>
   <text x="46" y="144" fill="#cbd5e1" font-family="sans-serif" font-size="11">float ppl on Qwen3-1.7B</text>
-  <text x="46" y="160" fill="#93a4bf" font-family="sans-serif" font-size="10">1,008 MB (&lt;1/3 float size, MLX)</text>
+  <text x="46" y="160" fill="#93a4bf" font-family="sans-serif" font-size="10">1,008 MB; 5 calib probe hits</text>
 
   <!-- Card 2 -->
   <rect x="260" y="76" width="212" height="96" rx="9" fill="#161d2d" stroke="#34d399" stroke-opacity="0.5"/>
   <text x="274" y="98" fill="#93a4bf" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">SOMA SLEEP (GATED LOOP)</text>
   <text x="274" y="126" fill="#34d399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="22" font-weight="700">0 → 14/24</text>
   <text x="274" y="144" fill="#cbd5e1" font-family="sans-serif" font-size="11">held-out Rust tasks (2 nights)</text>
-  <text x="274" y="160" fill="#93a4bf" font-family="sans-serif" font-size="10">Llama 3.2 3B + compiler verifier</text>
+  <text x="274" y="160" fill="#93a4bf" font-family="sans-serif" font-size="10">internal run, receipt not archived</text>
 
   <!-- Card 3 -->
   <rect x="488" y="76" width="212" height="96" rx="9" fill="#161d2d" stroke="#a78bfa" stroke-opacity="0.5"/>
   <text x="502" y="98" fill="#93a4bf" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">EGM TYPED FACTOR GRAPH</text>
   <text x="502" y="126" fill="#a78bfa" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="22" font-weight="700">94.4%</text>
-  <text x="502" y="144" fill="#cbd5e1" font-family="sans-serif" font-size="11">Sudoku-hard (16 restarts, CPU)</text>
-  <text x="502" y="160" fill="#93a4bf" font-family="sans-serif" font-size="10">81k params • 85% vs 42% BiGRU depth</text>
+  <text x="502" y="144" fill="#cbd5e1" font-family="sans-serif" font-size="11">Sudoku-hard 16 restarts, 81k</text>
+  <text x="502" y="160" fill="#93a4bf" font-family="sans-serif" font-size="10">rule-check, 1,800 subset (85/42%)</text>
 
   <!-- Card 4 -->
   <rect x="716" y="76" width="212" height="96" rx="9" fill="#161d2d" stroke="#fbbf24" stroke-opacity="0.5"/>
   <text x="730" y="98" fill="#93a4bf" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">16 KB HOLOGRAPHIC BANK</text>
   <text x="730" y="126" fill="#fbbf24" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="22" font-weight="700">97.7–100%</text>
   <text x="730" y="144" fill="#cbd5e1" font-family="sans-serif" font-size="11">recall on 600–1,500 triples</text>
-  <text x="730" y="160" fill="#93a4bf" font-family="sans-serif" font-size="10">Experimental (NumPy CPU / MLX)</text>
+  <text x="730" y="160" fill="#93a4bf" font-family="sans-serif" font-size="10">f16 bank; GGUF export 32 KB</text>
 
   <!-- Bottom Verification Summary -->
   <rect x="32" y="192" width="896" height="100" rx="9" fill="#111722" stroke="#263147"/>
   <text x="48" y="218" fill="#e6edf7" font-family="sans-serif" font-size="13" font-weight="700">What is verified cross-platform today</text>
   <text x="48" y="242" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">• Contract &amp; Core:  Rust soma-core (#![no_std]) &lt;-&gt; Python soma-contract byte-identical BLAKE3 &amp; Ed25519 parity (Linux + macOS)</text>
-  <text x="48" y="262" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">• Coding Evals:     48 Rust tasks (40 SexOS fixes + 8 generated) verified offline via cargo test (no LLM judge)</text>
-  <text x="48" y="282" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">• Caveats:          Perplexity != task accuracy; 0.6B/1.7B models still fail most Rust tasks; soma-daemon needs live inference wiring</text>
+  <text x="48" y="262" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">• Coding Evals:     48 Rust tasks (40 SexOS fixes + 8 generated) verified offline via cargo test; full local run, CI samples 3/push (no LLM judge)</text>
+  <text x="48" y="282" fill="#cbd5e1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5">• Caveats:          Internal runs, see README for receipts; perplexity != task accuracy; 0.6B/1.7B models fail most Rust tasks; soma-daemon needs live inference</text>
 </svg>

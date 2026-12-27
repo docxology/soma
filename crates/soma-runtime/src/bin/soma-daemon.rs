@@ -85,6 +85,152 @@ fn parse_dim(raw: &str) -> Result<usize, String> {
     Ok(dim)
 }
 
+/// Load `.handbook` rule files from `<bundle>/handbooks/` (or top-level
+/// `*.handbook` files) and build a fail-closed [`HandbookClamper`]. Supports
+/// TOML/JSON fields `forbidden_token_ids`/`forbidden` and
+/// `boosted_token_ids`/`boosts` while hashing the raw handbook bytes so
+/// `/v1/soma/state` reports the active rule digest.
+#[cfg(feature = "http")]
+fn load_handbook_clamper(bundle_root: &std::path::Path) -> anyhow::Result<soma_runtime::clamp::HandbookClamper> {
+    use std::fs;
+    use std::path::PathBuf;
+
+    let mut handbook_paths: Vec<PathBuf> = Vec::new();
+    for dir in [
+        bundle_root.join("handbooks"),
+        bundle_root.join("handbook"),
+        bundle_root.to_path_buf(),
+    ] {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let is_handbook = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| {
+                    matches!(ext.to_ascii_lowercase().as_str(), "handbook" | "toml" | "json")
+                });
+            if !is_handbook {
+                continue;
+            }
+            if dir.as_path() == bundle_root
+                && path.extension().and_then(|e| e.to_str()) != Some("handbook")
+            {
+                continue;
+            }
+            if !handbook_paths.contains(&path) {
+                handbook_paths.push(path);
+            }
+            if handbook_paths.len() >= 64 {
+                break;
+            }
+        }
+    }
+    handbook_paths.sort();
+
+    let mut forbidden: Vec<u32> = Vec::new();
+    let mut boosts: Vec<(u32, f32)> = Vec::new();
+    let mut raw_bytes = Vec::new();
+
+    for path in handbook_paths {
+        let bytes = fs::read(&path)
+            .map_err(|e| anyhow::anyhow!("failed to read handbook {}: {e}", path.display()))?;
+        if bytes.len() > 4 * 1024 * 1024 {
+            anyhow::bail!("handbook {} exceeds 4 MiB", path.display());
+        }
+        raw_bytes.extend_from_slice(&bytes);
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        if let Ok(doc) = toml::from_str::<toml::Value>(text) {
+            for key in ["forbidden_token_ids", "forbidden"] {
+                if let Some(arr) = doc.get(key).and_then(|v| v.as_array()) {
+                    for v in arr {
+                        if let Some(n) = v.as_integer().and_then(|n| u32::try_from(n).ok()) {
+                            forbidden.push(n);
+                        }
+                    }
+                }
+            }
+            for key in ["boosted_token_ids", "boosts", "boosted"] {
+                if let Some(arr) = doc.get(key).and_then(|v| v.as_array()) {
+                    for v in arr {
+                        if let Some(n) = v.as_integer().and_then(|n| u32::try_from(n).ok()) {
+                            boosts.push((n, 1.0));
+                        } else if let Some(tbl) = v.as_table() {
+                            let tok = tbl
+                                .get("token_id")
+                                .or_else(|| tbl.get("token"))
+                                .or_else(|| tbl.get("id"))
+                                .and_then(|x| x.as_integer())
+                                .and_then(|n| u32::try_from(n).ok());
+                            let boost = tbl
+                                .get("boost")
+                                .or_else(|| tbl.get("weight"))
+                                .and_then(|x| x.as_float())
+                                .unwrap_or(1.0) as f32;
+                            if let Some(tok) = tok {
+                                if boost.is_finite() {
+                                    boosts.push((tok, boost));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(doc) = serde_json::from_str::<serde_json::Value>(text) {
+            for key in ["forbidden_token_ids", "forbidden"] {
+                if let Some(arr) = doc.get(key).and_then(|v| v.as_array()) {
+                    for v in arr {
+                        if let Some(n) = v.as_u64().and_then(|n| u32::try_from(n).ok()) {
+                            forbidden.push(n);
+                        }
+                    }
+                }
+            }
+            for key in ["boosted_token_ids", "boosts", "boosted"] {
+                if let Some(arr) = doc.get(key).and_then(|v| v.as_array()) {
+                    for v in arr {
+                        if let Some(n) = v.as_u64().and_then(|n| u32::try_from(n).ok()) {
+                            boosts.push((n, 1.0));
+                        } else if let Some(obj) = v.as_object() {
+                            let tok = obj
+                                .get("token_id")
+                                .or_else(|| obj.get("token"))
+                                .or_else(|| obj.get("id"))
+                                .and_then(|x| x.as_u64())
+                                .and_then(|n| u32::try_from(n).ok());
+                            let boost = obj
+                                .get("boost")
+                                .or_else(|| obj.get("weight"))
+                                .and_then(|x| x.as_f64())
+                                .unwrap_or(1.0) as f32;
+                            if let Some(tok) = tok {
+                                if boost.is_finite() {
+                                    boosts.push((tok, boost));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if raw_bytes.is_empty() {
+        raw_bytes.extend_from_slice(b"soma-daemon");
+    }
+    Ok(soma_runtime::clamp::HandbookClamper::from_rules(
+        forbidden, boosts, &raw_bytes,
+    ))
+}
+
 #[cfg(feature = "http")]
 fn run_daemon(cfg: CliConfig) -> anyhow::Result<()> {
     use std::sync::atomic::Ordering;
@@ -92,7 +238,6 @@ fn run_daemon(cfg: CliConfig) -> anyhow::Result<()> {
     use std::thread;
     use std::time::Duration;
 
-    use soma_runtime::clamp::HandbookClamper;
     use soma_runtime::critic::{BestOfAutoRouter, LiveResidualTap};
     use soma_runtime::pager::CraftPager;
     use soma_runtime::plasticity::RelationalGraph;
@@ -101,25 +246,32 @@ fn run_daemon(cfg: CliConfig) -> anyhow::Result<()> {
     let pager = Arc::new(CraftPager::open(&cfg.bundle, 8)?);
     let epoch = pager.active_epoch();
 
-    let clamper = Arc::new(Mutex::new(HandbookClamper::from_rules(
-        Vec::new(),
-        Vec::new(),
-        b"soma-daemon",
-    )));
+    let clamper = Arc::new(Mutex::new(load_handbook_clamper(std::path::Path::new(
+        &cfg.bundle,
+    ))?));
     let tap = Arc::new(Mutex::new(LiveResidualTap::with_dim(0, cfg.dim)));
     let graph = Arc::new(Mutex::new(RelationalGraph::new()));
     let router = BestOfAutoRouter::new();
     let generate_fn: GenerateFn =
         Arc::new(|prompt, idx| format!("soma-daemon candidate-{idx}: {prompt}"));
 
-    let server = Arc::new(SomaRuntimeServer::new(
+    let mut server_builder = SomaRuntimeServer::new(
         Arc::clone(&pager),
         clamper,
         tap,
         graph,
         router,
         generate_fn,
-    ));
+    );
+    if let Ok(token) = std::env::var("SOMA_RUNTIME_AUTH_TOKEN") {
+        if !token.trim().is_empty() {
+            server_builder = server_builder.with_auth_token(token);
+        }
+    }
+    if let Ok(origin) = std::env::var("SOMA_RUNTIME_CORS_ORIGIN") {
+        server_builder = server_builder.with_cors_allow_origin(origin);
+    }
+    let server = Arc::new(server_builder);
     let handle = Arc::clone(&server).start(&cfg.bind)?;
 
     println!(

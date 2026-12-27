@@ -4,7 +4,7 @@
 //! the same ones for the same reason (`schema`, `version` or a v0.2 rule id).
 
 use soma_core::bundle::{content_hash, verify_craft, verify_craft_opts};
-use soma_core::contract::{self, check, sign_test_p, validate};
+use soma_core::contract::{self, check, sign_test_p, tolerance_ok, validate, MAX_SIGN_TEST_N};
 use soma_core::host::Dir;
 use soma_core::value::{parse_json, Value};
 use std::path::{Path, PathBuf};
@@ -112,6 +112,30 @@ fn existing_crafts_still_verify() {
     let demo = pkg().join("examples/demo.soma");
     let b = soma_core::bundle::open(&Dir::new(&demo)).unwrap();
     assert!(!b.crafts.is_empty());
+}
+
+#[test]
+fn overflow_guards_in_tolerance_and_sign_test() {
+    assert!(tolerance_ok(0.3423265984407288, 0.625, 8, 2.0));
+    assert!(!tolerance_ok(1.0, 0.625, 8, 1e200));
+    assert!(!tolerance_ok(1.0, 0.5, 8, 1e160));
+    assert!(!tolerance_ok(f64::INFINITY, 0.5, 8, 2.0));
+    assert!(!tolerance_ok(1.0, 0.5, 0, 2.0));
+    assert!(!tolerance_ok(1.0, f64::NAN, 8, 2.0));
+    assert!(sign_test_p(u64::MAX, 1).is_nan());
+    assert!(sign_test_p(MAX_SIGN_TEST_N + 1, 0).is_nan());
+}
+
+#[test]
+fn duplicate_craft_file_paths_violate_files_unique() {
+    let all = vectors();
+    let (_, v) = all.iter().find(|(n, _)| n == "v02-craft-organ").expect("v02-craft-organ vector");
+    let mut doc = v.get("doc").unwrap().clone();
+    let mut files = doc.get("files").and_then(|f| f.arr()).unwrap().to_vec();
+    files.push(files[0].clone());
+    doc.set("files", Value::Arr(files));
+    let (_, issues) = check(&doc, false).unwrap();
+    assert!(issues.iter().any(|i| i.rule == "files-unique"), "{issues:?}");
 }
 
 #[test]

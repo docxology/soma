@@ -347,6 +347,7 @@ class RsJepaWorldModel(nn.Module):
             score = p + 0.25 * a - 0.1 * c
             results.append(
                 {
+                    "index": idx,
                     "candidate": cand,
                     "pass_prob": p,
                     "expected_cost": c,

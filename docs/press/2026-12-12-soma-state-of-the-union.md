@@ -2,7 +2,7 @@
 title: Soma State of the Union — post-Transformer, post-tensor, post-English
 date: 2026-12-12
 slug: soma-state-of-the-union
-summary: In one day of swarm experiments, Soma crossed from a quantization and adapter research project into a unified post-Transformer, post-tensor, post-English AI architecture — cross-family code telepathy with zero English tokens, a 37.69 ms algebraic skill download, organ transplantation between model families, and 320x-1,008x KV-cache compression, across 150+ logged runs.
+summary: In one day of swarm experiments, Soma crossed from a quantization and adapter research project into a unified post-Transformer, post-tensor, post-English AI architecture — cross-family code telepathy with zero English tokens, a 37.69 ms algebraic skill download, organ transplantation between model families, and 320x-1,008x KV-cache compression, across 150+ logged runs. Run receipts are not committed to this repository; run IDs are in issue #70.
 audiences: xirtus.com, andreas.me
 tags: soma, state-of-the-union, sexos, moonshot
 status: published
@@ -10,6 +10,8 @@ source: https://github.com/xirtus/soma/issues/70
 ---
 
 ## What changed
+
+> **Receipt status (added after publication):** the run IDs below were logged in [soma#70](https://github.com/xirtus/soma/issues/70), but their receipt files lived in issue comments and lane-local files and are not committed to this repository. The numbers are reported as logged and cannot be verified from this checkout alone.
 
 [Soma](https://github.com/xirtus/soma) is our new AI system for the future: a
 local, living AI body and microkernel encephalon built to run on hardware you

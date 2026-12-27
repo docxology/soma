@@ -15,6 +15,7 @@ import fcntl
 import json
 import os
 import platform
+import posixpath
 import re
 import shutil
 import signal
@@ -41,6 +42,7 @@ DEFAULTS = {
     "swap_storm_gib": "4",  # kill the job if swap grows this much during it
     "thread": "",           # free text: who is waiting for this
     "kind": "job",          # "clean" = a cleanup job (runs even while paused)
+    "push_log": "0",        # "1" = also push macq.log tail with the results
 }
 # Folders a job may name as scratch (deleted once results are pushed) and that
 # `macq clean` may delete. Only paths strictly inside one of these, never a root
@@ -151,8 +153,15 @@ def parse_job(path):
         meta["repo"] = os.path.expanduser(meta["repo"])
     if not meta["results"]:
         meta["results"] = "docs/macq/" + meta["name"]
-    if meta["results"].startswith("/") or ".." in meta["results"].split("/"):
+    results = meta["results"].strip()
+    if not results or "\\" in results or results.startswith("/") or ".." in results.split("/"):
         raise SystemExit("results must be a relative folder inside the repo")
+    normalized = posixpath.normpath(results)
+    parts = [part for part in normalized.split("/") if part and part != "."]
+    if (normalized in ("", ".") or normalized.startswith("../") or ".." in parts
+            or any(part.startswith(".git") for part in parts)):
+        raise SystemExit("results must be a relative folder inside the repo (not ., .., or .git*)")
+    meta["results"] = normalized
     if meta["branch"] and not meta["repo"]:
         raise SystemExit("a job with a branch needs a repo")
     return meta
@@ -417,16 +426,57 @@ def git(repo, *args, check=True):
 
 # ---------------------------------------------------------------- cleanup
 
+def _truthy(value):
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _safe_extra_root(raw, protected_roots):
+    """A user-supplied cleanup root, or None if it is too broad / a checkout."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    expanded = os.path.expanduser(raw)
+    if not os.path.isabs(expanded):
+        return None
+    real = os.path.realpath(expanded)
+    home = os.path.realpath(os.path.expanduser("~"))
+    if real == os.path.sep:
+        return None
+    if real == home or home.startswith(real.rstrip("/") + "/"):
+        return None
+    for root in protected_roots:
+        if real == root or root.startswith(real.rstrip("/") + "/"):
+            return None
+    if os.path.exists(os.path.join(real, ".git")):
+        return None
+    try:
+        for name in os.listdir(real):
+            if os.path.exists(os.path.join(real, name, ".git")):
+                return None
+    except OSError:
+        pass
+    return real
+
+
 def clean_roots():
-    roots = list(CLEAN_ROOTS)
+    roots = []
+    for r in CLEAN_ROOTS:
+        real = os.path.realpath(os.path.expanduser(r))
+        if real not in roots:
+            roots.append(real)
+    extras = []
     if os.environ.get("TMPDIR"):
-        roots.append(os.environ["TMPDIR"])
+        extras.append(os.environ["TMPDIR"])
     try:
         with open(p("clean-roots")) as f:
-            roots += [l.strip() for l in f if l.strip() and not l.startswith("#")]
+            extras += [l.strip() for l in f if l.strip() and not l.startswith("#")]
     except FileNotFoundError:
         pass
-    return [os.path.realpath(os.path.expanduser(r)) for r in roots]
+    for raw in extras:
+        real = _safe_extra_root(raw, roots)
+        if real and real not in roots:
+            roots.append(real)
+    return roots
 
 
 def _inside(path, root):
@@ -457,9 +507,15 @@ def check_clean(path, force=False):
     real = os.path.realpath(path)
     if os.path.islink(path):
         real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    if real == os.path.sep:
+        return "is the filesystem root"
+    home = os.path.realpath(os.path.expanduser("~"))
+    if real == home:
+        return "is the home folder"
+    if home.startswith(real.rstrip("/") + "/"):
+        return "contains the home folder"
     if os.path.isdir(os.path.join(real, ".git")):
         return "is a main git checkout"
-    home = os.path.realpath(os.path.expanduser("~"))
     for root in clean_roots():
         if real == root or root.startswith(real.rstrip("/") + "/"):
             return "is (or contains) a protected root %s" % root
@@ -577,7 +633,10 @@ def push_results(jid, meta, st):
             git(repo, "worktree", "add", "-q", "--detach", wt, "FETCH_HEAD")
             dest = os.path.join(wt, meta["results"])
             os.makedirs(dest, exist_ok=True)
+            push_log = _truthy(meta.get("push_log", "0"))
             for name in os.listdir(out):
+                if name == "macq.log" and not push_log:
+                    continue
                 src = os.path.join(out, name)
                 tgt = os.path.join(dest, name)
                 if os.path.isdir(src):
@@ -624,7 +683,7 @@ def write_summary(jid, meta, st, stats):
         lines.append("- For: %s" % meta["thread"])
     with open(os.path.join(out, "MACQ_RUN.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
-    # tail of the log next to the results
+    # tail of the log next to the local results; push_results only commits it when push_log=1
     data = open(p("logs", jid + ".log"), "rb").read()[-LOG_CAP:]
     with open(os.path.join(out, "macq.log"), "wb") as f:
         f.write(data)

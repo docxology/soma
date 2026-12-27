@@ -115,13 +115,19 @@ impl Hub {
     }
 
     fn write_revoked(&self, list: &[(String, String)]) -> Result<(), String> {
+        self.write_revoked_at(list, &now())
+    }
+
+    fn write_revoked_at(&self, list: &[(String, String)], at: &str) -> Result<(), String> {
         let entries = list.iter().map(|(h, r)| obj(vec![("hash", s(h.clone())), ("reason", s(r.clone()))])).collect();
-        let mut doc = obj(vec![("schema", s(REVOKED_SCHEMA)), ("hub", s(self.cfg.id.clone())), ("issued_at", s(now())), ("revoked", Value::Arr(entries))]);
+        let mut doc = obj(vec![("schema", s(REVOKED_SCHEMA)), ("hub", s(self.cfg.id.clone())), ("issued_at", s(at)), ("revoked", Value::Arr(entries))]);
         sign::sign(&mut doc, &self.key)?;
         write_json(&self.root().join("public/revoked.json"), &doc)
     }
 
     /// Rebuilds and signs public/index.json from every published craft's state.
+    /// The revocation list is re-signed with the same timestamp so a client can
+    /// reject a stale revocation list served beside a newer index.
     pub fn write_index(&self) -> Result<(), String> {
         let dir = self.root().join("public/crafts");
         let mut names: Vec<String> = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|e| e.ok()).filter_map(|e| e.file_name().into_string().ok()).collect();
@@ -133,7 +139,10 @@ impl Hub {
                 crafts.push(read_json(&p)?);
             }
         }
-        let mut doc = obj(vec![("schema", s(INDEX_SCHEMA)), ("hub", s(self.cfg.id.clone())), ("issued_at", s(now())), ("crafts", Value::Arr(crafts))]);
+        let t = now();
+        let revoked = if self.root().join("public/revoked.json").exists() { self.revoked()? } else { Vec::new() };
+        self.write_revoked_at(&revoked, &t)?;
+        let mut doc = obj(vec![("schema", s(INDEX_SCHEMA)), ("hub", s(self.cfg.id.clone())), ("issued_at", s(t)), ("crafts", Value::Arr(crafts))]);
         sign::sign(&mut doc, &self.key)?;
         write_json(&self.root().join("public/index.json"), &doc)
     }

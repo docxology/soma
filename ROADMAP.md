@@ -7,13 +7,13 @@
 
 ## 0. Verified Baseline
 
-The core bundle plumbing in this repository is implemented, tested, and cross-verified between Python and `#![no_std]` Rust:
+The core bundle plumbing in this repository is implemented, tested, and cross-verified between Python and `#![no_std]` Rust. The performance numbers in this section are internal measurements from this repo; where no receipt path is named, the raw run output is not archived in-repo.
 
 - **Contract & Core (`CONTRACT.md` v0.1/v0.2, `packages/soma-contract`, `crates/soma-core`):** BLAKE3 content-addressed bundles, Ed25519 signatures, atomic `manifest.toml` flips, immutable `epochs/epoch_NNNN.toml`, receipt gates, and cross-language parity vectors.
-- **Fnords Model Refinery (`packages/mlx-recover`, `crates/fnords-rs`):** Mixed-precision quantization, REAP MoE expert pruning, disk-backed top-k teacher dumps, DWQ, unfused recovery LoRA (`1.004×` float perplexity on `Qwen3-1.7B` at <1/3 size), and Distillery.
-- **Nightly Loop (`packages/soma-harness`):** `soma work` + `soma sleep` verified end-to-end on real weights (`0/24 → 10/24 → 14/24` held-out Rust tasks across two cycles).
-- **Deterministic Verifiers & Hub (`evals/`, `crates/soma-hub`):** 48 sandboxed compiler-verified Rust/SexOS tasks, hidden-split rotation, and a static-file craft hub with `canary → beta → stable` channels.
-- **EGM Prototype (`egm/`):** 9 falsifiable rounds showing that small typed factor graphs generalize better than sequence models on unseen nesting depth (`85%` vs `42%` BiGRU), run backwards by energy settling (`96.7%` vs `28.5%` inverse BiGRU), transfer across board sizes with `top-2` order-statistic pooling, and solve `82.8%` single-pass / `94.4%` (16 restarts) of Sudoku-hard with 81k parameters on CPU.
+- **Fnords Model Refinery (`packages/mlx-recover`, `crates/fnords-rs`):** Mixed-precision quantization, REAP MoE expert pruning, disk-backed top-k teacher dumps, DWQ, unfused recovery LoRA (`1.004×` float perplexity on `Qwen3-1.7B` at <1/3 size; clean-run logs in `docs/macq/fnords-compare-qwen3-1.7b-clean/`, whose `calib_audit.json` reports 5 residual probe hits; the 1.002× run in `docs/macq/fnords-compare-qwen3-1.7b/` is superseded), and Distillery.
+- **Nightly Loop (`packages/soma-harness`):** `soma work` + `soma sleep` verified end-to-end on real weights in internal single runs (`0/24 → 10/24 → 14/24` held-out Rust tasks across two cycles; per-night caveats in `packages/soma-harness/README.md`, raw receipts not archived in-repo).
+- **Deterministic Verifiers & Hub (`evals/`, `crates/soma-hub`):** 48 sandboxed compiler-verified Rust/SexOS tasks, hidden-split rotation, and a static-file craft hub with `canary → beta → stable` channels. (CI samples 3 `cargo_test` tasks per push; QEMU probe tests are currently a string-matching mock.)
+- **EGM Prototype (`egm/`):** 9 falsifiable rounds showing that small typed factor graphs generalize better than sequence models on unseen nesting depth (`85%` vs `42%` BiGRU), run backwards by energy settling (`96.7%` vs `28.5%` inverse BiGRU), transfer across board sizes with `top-2` order-statistic pooling, and solve `82.8%` single-pass / `94.4%` (16 restarts, rule-checker pick, 1,800-puzzle subset) of Sudoku-hard with 81k parameters on CPU. Raw logs are not all archived; per-round tables are in `egm/README.md`.
 
 **Gaps targeted by this roadmap:** integrating `egm/` with the runtime, testing a pre-execution candidate critic and session-level memory outside base weights, using `.handbook` tables as hard constraints rather than prompt text alone, and moving `soma sleep` beyond static reference solutions toward verifier-guided self-play.
 
@@ -123,7 +123,7 @@ Self-training without external ground truth degrades quickly. Soma requires ever
 
 - **Wave 1 (Real-Weights MLX Burn-In):** `packages/soma-harness/soma/burnin.py` — live Apple Silicon MLX burn-in on `Qwen3-0.6B-4bit-fnords` (`823 MB` peak MLX RAM; bare ABI pass rate `0% → 50%` with Critic Best-of-N + Plasticity + `.handbook`; 100% EGM organ clamp accuracy in `0.83 ms/struct`).
 - **Wave 2 (Native MLX Neural Critic & Residual-Stream Fast-Weights):** `packages/soma-harness/soma/mlx_neural.py` — `MlxWorldModelCritic` (`predict_text` + `predict_hidden` on Metal GPU), `MlxFastWeightCortex` (`inject_residual`), and `dream_augmented_sleep_rows`.
-- **Wave 3 (Multi-Organ Ecology & QEMU Hardware Probes):** `egm/egm/organs_ecology.py` (`struct-layout`, `protocol-frame`, `mmio-invariants` verified `soma.craft/0.2` organs with `router_trigger.vec` routing) + `evals/tests/test_qemu_ecology.py`.
+- **Wave 3 (Multi-Organ Ecology & Mock Hardware Probe Scenarios):** `egm/egm/organs_ecology.py` (`struct-layout`, `protocol-frame`, `mmio-invariants` verified `soma.craft/0.2` organs with `router_trigger.vec` routing) + `evals/tests/test_qemu_ecology.py` (string-matching mock scenarios only: no QEMU run and no PKRU enforcement).
 - **Wave 4 (M5 Ultra 256 GB Forge Recipe & Federated Guild Client):** `packages/mlx-recover/recipes/m5-ultra-kimi-k31-reap80.yaml` + `packages/soma-harness/soma/guild.py` (Ed25519-pinned `soma-hub` client with revocation audits).
 - **Wave 5 (Post-Autoregressive Block-Diffusion + EGM Co-Decoder & Dual-Loop RSI):** `egm/egm/co_decode.py` (`BlockDiffusionEgmDecoder` bidirectional revision + `DualLoopVerifierSynthesizer` climbing `52.5% → 95.0%` held-out accuracy autonomously across 3 rounds).
 - **Wave 6 (Unified Living Server):** `packages/soma-harness/soma/server.py` — OpenAI-compatible `/v1/chat/completions`, `/v1/soma/verdict`, `/v1/soma/state`, and live dark-mode **Soma Living Mind Console** SPA.
@@ -151,7 +151,7 @@ Every wave below directly operationalizes concrete architectural breakthroughs d
 
 ## 6. Megawave III Completion Log (Waves 11–15 Built & Verified)
 
-- **Wave 11 (Holographic Superposition EGM):** `egm/egm/holographic.py` — FFT unitary HRR circular-convolution binding + Modern Hopfield/EGM clean-up settling; 200 triples in a **16.0 KB** tensor (**13.60× density**, **99.0% exact recall**, **100% `.handbook` hard-clamp compliance**), exported as a verified `soma.craft/0.2` GGUF organ.
+- **Wave 11 (Holographic Superposition EGM):** `egm/egm/holographic.py` — FFT unitary HRR circular-convolution binding + Modern Hopfield/EGM clean-up settling; 200 triples in a **16.0 KB** in-memory bank tensor (**13.60× density**, **99.0% exact recall**, **100% `.handbook` hard-clamp compliance**), packaged as a verified `soma.craft/0.2` organ (the current GGUF export writes float32 weights, so the exported organ's tensor is larger than the 16 KB f16 bank).
 - **Wave 12 (Search-to-Weight Frontier RSI & SVD-Space Invariant Crossover):** `packages/soma-harness/soma/search_rsi.py` — Critic-guided beam search distilled into fast single-pass intuition (`SearchToWeightRSI`), basis-permutation-invariant $\Delta W = BA$ SVD LoRA merging (`< 1e-5` invariance), and `[ext.epigenetics]` lineage inheritance.
 - **Wave 13 (Adaptive Epistemic Compute, Auto-Tension Mining & Epistemic Ledger):** `packages/soma-harness/soma/epistemic_stream.py` — `AdaptiveComputeGovernor` (`best_of="auto"` early exit + dynamic escalation), `AutoTensionMiner` (compiler/verdict symbol extraction into `RelationalGraph`), and `EpistemicLedger` separating open ignorance from resolved curiosity.
 - **Wave 14 (Orthogonal Fast-Weight Unlearning & Scientific Refutation Loop):** `packages/soma-harness/soma/refutation.py` — `orthogonal_unlearn` ($M \leftarrow M - (M Q) Q^T$, `< 1e-6` residual on unlearned subspace, `> 99%` orthogonal preservation) + `ScientificRefutationEngine` demoting refuted `.handbook` laws into BLAKE3-verified revised handbooks while preserving 1 ms rollback.
@@ -184,7 +184,7 @@ Inspired by the Vals AI RSI Index, Google's SIM / Dream-RSI bounded loops, and A
 
 ### Megawave VI — Holographic Scale-Up & Compositional World Reasoning (Waves 26–30)
 - **Wave 26 (Multi-Hop Holographic Graph Reasoning):** `egm/egm/holographic_multihop.py` — **100.0% 1/2/3-hop exact recall** across 200 chains (600 triples) in 16 KB (157.4× compression) at **181,519 hops/sec** + unitary HRR analogy solving.
-- **Wave 27 (Compositional Holographic Codebase Memory):** `soma/holographic_code.py` — compiled the entire real Rust `soma-core` crate (16 files, 333 nodes, 632 triples) into a **16.0 KB** verified `soma.craft/0.2` GGUF organ with **100.0% (632/632) exact recall**.
+- **Wave 27 (Compositional Holographic Codebase Memory):** `soma/holographic_code.py` — compiled the entire real Rust `soma-core` crate (16 files, 333 nodes, 632 triples) into a **16.0 KB** in-memory bank with **100.0% (632/632) exact recall**, packaged as a verified `soma.craft/0.2` GGUF organ. The GGUF export currently writes the bank as a float32 tensor (32,768 bytes), not a 16 KB f16 file, and its metadata still reports the bank's f16 sizes.
 - **Wave 28 (Symplectic Hamiltonian EGM Settling):** `egm/egm/symplectic_egm.py` — conformal damped Stormer-Verlet / Leapfrog relaxation with O'Donoghue-Candès adaptive restart (**1.66× faster** than GD with lower energy on non-convex constraints).
 - **Wave 29 (Native Metal/MLX Parallel-Restart EGM Kernel):** `egm/egm/mlx_egm_kernel.py` — `mx.compile`-fused batched GPU relaxation hitting **291,254 restarts/sec** (**4.68× speedup** over CPU at `N=256, B=256`, `0.0e+00` clamp error).
 - **Wave 30 (Holographic Episodic Memory & Active Forgetting):** `soma/holographic_memory.py` — fixed-size HRR episodic store with exponential decay of unreinforced noise and salience-gated `.handbook` promotion.
@@ -200,7 +200,7 @@ Inspired by the Vals AI RSI Index, Google's SIM / Dream-RSI bounded loops, and A
 - **Wave 36 (Phylogenetic Lineage Graph & Merkle Provenance):** `soma/lineage.py` — full epoch/craft/receipt ancestry tracing, cycle & broken-link detection, epoch diffing, and deterministic BLAKE3 Merkle provenance export.
 - **Wave 37 (Zero-Downtime Portable `.soma-pack` Snapshot & Migration):** `soma/snapshot.py` — BLAKE3-verified, tar-slip-hardened `tar.xz` organism export/import preserving zero-copy Spine references.
 - **Wave 38 (Rust `soma-core` v0.2 Organ & Crossover Parity):** `crates/soma-core/tests/megawave_parity.rs` — native `no_std` Rust verification of v0.2 `kind = "organ"` GGUF crafts, `method = "merge"` crossover crafts, `[ext.epigenetics]`, atomic promote & 1 ms rollback.
-- **Wave 39 (Live Grand 40-Wave Benchmark):** `soma/grand_benchmark.py` — live Apple Silicon Metal GPU scorecard hitting **`97.03 / 100.00` Composite Soma RSI Index** in `0.32s`.
+- **Wave 39 (Live Grand 40-Wave Benchmark):** `soma/grand_benchmark.py` — live Apple Silicon Metal GPU scorecard hitting **`97.03 / 100.00` Composite Soma RSI Index** in `0.32s` in a single internal run; its receipt is not archived in-repo.
 - **Wave 40 (Grand Unified CLI & Release Commit):** Wired `soma audit`, `soma lineage`, `soma snapshot`, and `soma benchmark` into `soma/cli.py` and committed Waves 21–40 cleanly to git.
 
 

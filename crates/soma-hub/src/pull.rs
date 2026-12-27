@@ -14,7 +14,7 @@ use crate::net::Source;
 use crate::store::channel_rank;
 use crate::{norm_hash, read_json, sign, str_at};
 use soma_core::bundle::{content_hash, verify_craft};
-use soma_core::host::Dir;
+use soma_core::host::{new_id, Dir};
 use soma_core::value::Value;
 use std::path::{Path, PathBuf};
 
@@ -28,49 +28,92 @@ pub struct Pull {
     pub into: PathBuf,
 }
 
-fn signed_doc(src: &Source, rel: &str, trusted: &[String], schema: &str) -> Result<Value, String> {
+struct Pinned {
+    public_key: String,
+    hub: String,
+}
+
+fn pinned(src: &Source, trusted: &[String]) -> Result<Pinned, String> {
+    let hub = src.get_json("hub.json")?;
+    let pk = str_at(&hub, &["public_key"]).to_string();
+    let id = str_at(&hub, &["hub"]).to_string();
+    if id.is_empty() {
+        return Err("hub.json has no hub id".into());
+    }
+    sign::parse_public_key(&pk).map_err(|e| format!("hub.json public_key: {e}"))?;
+    if trusted.is_empty() {
+        return Err(format!("no hub key pinned: pass --trust {pk} if you trust hub {id:?}"));
+    }
+    if !trusted.iter().any(|t| t == &pk) {
+        return Err(format!("hub key {pk} is not one you trust"));
+    }
+    Ok(Pinned { public_key: pk, hub: id })
+}
+
+fn signed_doc(src: &Source, rel: &str, pin: &Pinned, schema: &str) -> Result<Value, String> {
     let doc = src.get_json(rel)?;
     if str_at(&doc, &["schema"]) != schema {
         return Err(format!("{rel}: schema is not {schema}"));
     }
-    sign::verify_by(&doc, trusted).map_err(|e| format!("{rel}: {e}"))?;
+    sign::verify_by(&doc, std::slice::from_ref(&pin.public_key)).map_err(|e| format!("{rel}: {e}"))?;
+    let hub = str_at(&doc, &["hub"]);
+    if hub != pin.hub {
+        return Err(format!("{rel}: hub id {hub:?} does not match hub.json {:?}", pin.hub));
+    }
     Ok(doc)
+}
+
+fn index_doc(src: &Source, pin: &Pinned) -> Result<Value, String> {
+    signed_doc(src, "index.json", pin, crate::store::INDEX_SCHEMA)
+}
+
+fn revoked_doc(src: &Source, pin: &Pinned, idx: &Value) -> Result<Vec<(String, String)>, String> {
+    let d = signed_doc(src, "revoked.json", pin, crate::store::REVOKED_SCHEMA)?;
+    let index_at = crate::parse_time(str_at(idx, &["issued_at"])).ok_or("index.json: bad issued_at")?;
+    let revoked_at = crate::parse_time(str_at(&d, &["issued_at"])).ok_or("revoked.json: bad issued_at")?;
+    if revoked_at < index_at {
+        return Err(format!("revoked.json is stale: issued {} before index {}", str_at(&d, &["issued_at"]), str_at(idx, &["issued_at"])));
+    }
+    let list: Vec<(String, String)> = d.get("revoked").and_then(|r| r.arr()).unwrap_or(&[]).iter().map(|e| (str_at(e, &["hash"]).to_string(), str_at(e, &["reason"]).to_string())).collect();
+    for e in idx.get("crafts").and_then(|c| c.arr()).unwrap_or(&[]) {
+        if str_at(e, &["status"]) == "revoked" {
+            let h = str_at(e, &["hash"]);
+            if !list.iter().any(|(rh, _)| rh == h) {
+                return Err(format!("revoked.json is stale: index marks {h} revoked but the list omits it"));
+            }
+        }
+    }
+    Ok(list)
 }
 
 /// The hub's signed index, checked against pinned keys.
 pub fn index(src: &Source, trusted: &[String]) -> Result<Value, String> {
-    check_pinned(src, trusted)?;
-    signed_doc(src, "index.json", trusted, crate::store::INDEX_SCHEMA)
+    let pin = pinned(src, trusted)?;
+    index_doc(src, &pin)
 }
 
 /// The hub's signed revocation list as (hash, reason).
 pub fn revoked(src: &Source, trusted: &[String]) -> Result<Vec<(String, String)>, String> {
-    let d = signed_doc(src, "revoked.json", trusted, crate::store::REVOKED_SCHEMA)?;
-    Ok(d.get("revoked").and_then(|r| r.arr()).unwrap_or(&[]).iter().map(|e| (str_at(e, &["hash"]).to_string(), str_at(e, &["reason"]).to_string())).collect())
+    let pin = pinned(src, trusted)?;
+    let idx = index_doc(src, &pin)?;
+    revoked_doc(src, &pin, &idx)
 }
 
-fn check_pinned(src: &Source, trusted: &[String]) -> Result<(), String> {
-    let hub = src.get_json("hub.json")?;
-    let pk = str_at(&hub, &["public_key"]);
-    if trusted.is_empty() {
-        return Err(format!("no hub key pinned: pass --trust {pk} if you trust hub {:?}", str_at(&hub, &["hub"])));
-    }
-    if !trusted.iter().any(|t| t == pk) {
-        return Err(format!("hub key {pk} is not one you trust"));
-    }
-    Ok(())
-}
-
-/// Checks a hub receipt for `hash` on `base`, signed by a trusted key.
-pub fn check_receipt(r: &Value, hash: &str, base: &str, trusted: &[String]) -> Result<(), String> {
+fn check_receipt_impl(r: &Value, hash: &str, base: &str, trusted: &[String], expected_hub: Option<&str>) -> Result<(), String> {
     sign::verify_by(r, trusted)?;
-    match str_at(r, &["schema"]) {
+    let schema = str_at(r, &["schema"]);
+    match schema {
         "soma.receipt/0.1" => {}
         "soma.receipt/0.2" => soma_core::contract::validate(r, false).map(|_| ())?,
         other => return Err(format!("not a soma receipt this client reads: {other:?}")),
     }
     if str_at(r, &["attestation", "level"]) != "hub" {
         return Err("not a hub receipt".into());
+    }
+    if let Some(id) = expected_hub {
+        if schema == "soma.receipt/0.2" && str_at(r, &["attestation", "hub", "id"]) != id {
+            return Err(format!("receipt is from hub {:?}, not {id:?}", str_at(r, &["attestation", "hub", "id"])));
+        }
     }
     if str_at(r, &["subject", "hash"]) != hash {
         return Err("about another craft".into());
@@ -91,6 +134,11 @@ pub fn check_receipt(r: &Value, hash: &str, base: &str, trusted: &[String]) -> R
     Ok(())
 }
 
+/// Checks a hub receipt for `hash` on `base`, signed by a trusted key.
+pub fn check_receipt(r: &Value, hash: &str, base: &str, trusted: &[String]) -> Result<(), String> {
+    check_receipt_impl(r, hash, base, trusted, None)
+}
+
 /// Finds a craft by hash, or by `name` / `name@version` (newest version wins
 /// on name alone, by publication order in the index).
 pub fn resolve(idx: &Value, want: &str) -> Result<Value, String> {
@@ -106,10 +154,11 @@ pub fn resolve(idx: &Value, want: &str) -> Result<Value, String> {
 
 /// Downloads, checks and stages a craft. Returns where it now is.
 pub fn pull(src: &Source, want: &str, opt: &Pull) -> Result<PathBuf, String> {
-    let idx = index(src, &opt.trusted)?;
+    let pin = pinned(src, &opt.trusted)?;
+    let idx = index_doc(src, &pin)?;
     let entry = resolve(&idx, want)?;
     let hash = str_at(&entry, &["hash"]).to_string();
-    if let Some((_, why)) = revoked(src, &opt.trusted)?.into_iter().find(|(h, _)| *h == hash) {
+    if let Some((_, why)) = revoked_doc(src, &pin, &idx)?.into_iter().find(|(h, _)| *h == hash) {
         return Err(format!("{hash} is revoked: {why}"));
     }
     if str_at(&entry, &["status"]) != "verified" {
@@ -165,7 +214,7 @@ pub fn pull(src: &Source, want: &str, opt: &Pull) -> Result<PathBuf, String> {
                 return Err(format!("{n}: bad receipt name"));
             }
             let r = src.get_json(&format!("{base}/receipts/{n}"))?;
-            check_receipt(&r, &hash, &base_hash, &opt.trusted).map_err(|e| format!("receipt {n}: {e}"))?;
+            check_receipt_impl(&r, &hash, &base_hash, std::slice::from_ref(&pin.public_key), Some(&pin.hub)).map_err(|e| format!("receipt {n}: {e}"))?;
             crate::write_json(&tmp.join("receipts").join(n), &r)?;
         }
         Ok(())
@@ -175,10 +224,21 @@ pub fn pull(src: &Source, want: &str, opt: &Pull) -> Result<PathBuf, String> {
         return Err(e);
     }
     let dest = dest_parent.join(&folder);
-    if dest.exists() {
-        std::fs::remove_dir_all(&dest).map_err(|e| e.to_string())?;
+    let backup = dest_parent.join(format!(".{folder}.old-{}", new_id()));
+    let had_dest = dest.exists();
+    if had_dest {
+        std::fs::rename(&dest, &backup).map_err(|e| format!("{}: keeping old copy: {e}", dest.display()))?;
     }
-    std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&tmp, &dest) {
+        if had_dest {
+            let _ = std::fs::rename(&backup, &dest);
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(format!("{}: {e}", dest.display()));
+    }
+    if had_dest {
+        let _ = std::fs::remove_dir_all(&backup);
+    }
     Ok(dest)
 }
 
@@ -188,8 +248,9 @@ fn dir_prefix(hex: &str) -> String {
 
 /// Crafts the bundle's live epoch mounts that the hub has since revoked.
 pub fn revoked_in_bundle(bundle: &Path, src: &Source, trusted: &[String]) -> Result<Vec<(String, String, String)>, String> {
-    check_pinned(src, trusted)?;
-    let list = revoked(src, trusted)?;
+    let pin = pinned(src, trusted)?;
+    let idx = index_doc(src, &pin)?;
+    let list = revoked_doc(src, &pin, &idx)?;
     let live = soma_core::bundle::open(&Dir::new(bundle))?;
     Ok(live.crafts.iter().filter_map(|c| list.iter().find(|(h, _)| *h == c.hash).map(|(h, why)| (c.name.clone(), h.clone(), why.clone()))).collect())
 }
@@ -203,5 +264,57 @@ pub fn describe_receipt(path: &Path, trusted: &[String]) -> String {
             format!("{} {} level={} passed={:?} by {who} ({trust})", path.display(), str_at(&r, &["suite", "id"]), str_at(&r, &["attestation", "level"]), r.get("gate").and_then(|g| g.get("passed")).and_then(|p| p.bool()))
         }
         Err(e) => e,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{obj, s, write_json};
+    use ed25519_dalek::SigningKey;
+
+    #[test]
+    fn index_and_revocation_are_pinned_to_hub_json_key_and_id() {
+        let root = std::env::temp_dir().join(format!("soma-hub-pull-{}", soma_core::host::new_id()));
+        let key = SigningKey::from_bytes(&[3u8; 32]);
+        let other = SigningKey::from_bytes(&[4u8; 32]);
+        let pk = sign::public_key_string(&key);
+        let other_pk = sign::public_key_string(&other);
+        write_json(&root.join("hub.json"), &obj(vec![("hub", s("h")), ("public_key", s(pk.clone()))])).unwrap();
+        let src = Source::Dir(root.clone());
+        let trusted = vec![pk.clone(), other_pk.clone()];
+        let docs = |signer: &SigningKey, schema: &str, hub: &str, issued: &str| {
+            let mut d = if schema == crate::store::INDEX_SCHEMA {
+                obj(vec![
+                    ("schema", s(schema)),
+                    ("hub", s(hub)),
+                    ("issued_at", s(issued)),
+                    ("crafts", Value::Arr(vec![])),
+                ])
+            } else {
+                obj(vec![
+                    ("schema", s(schema)),
+                    ("hub", s(hub)),
+                    ("issued_at", s(issued)),
+                    ("revoked", Value::Arr(vec![])),
+                ])
+            };
+            sign::sign(&mut d, signer).unwrap();
+            d
+        };
+
+        // Trusted but not the key hub.json pins.
+        write_json(&root.join("index.json"), &docs(&other, crate::store::INDEX_SCHEMA, "h", "2026-12-05T00:00:10Z")).unwrap();
+        assert!(index(&src, &trusted).unwrap_err().contains("not a trusted key"));
+        // Signed by the pinned key but for another hub id.
+        write_json(&root.join("index.json"), &docs(&key, crate::store::INDEX_SCHEMA, "evil", "2026-12-05T00:00:10Z")).unwrap();
+        assert!(index(&src, &trusted).unwrap_err().contains("hub id"));
+        write_json(&root.join("index.json"), &docs(&key, crate::store::INDEX_SCHEMA, "h", "2026-12-05T00:00:10Z")).unwrap();
+        // Old revocation list next to a newer index is stale.
+        write_json(&root.join("revoked.json"), &docs(&key, crate::store::REVOKED_SCHEMA, "h", "2026-12-05T00:00:00Z")).unwrap();
+        assert!(revoked(&src, &trusted).unwrap_err().contains("stale"));
+        write_json(&root.join("revoked.json"), &docs(&key, crate::store::REVOKED_SCHEMA, "h", "2026-12-05T00:00:10Z")).unwrap();
+        assert!(revoked(&src, &trusted).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

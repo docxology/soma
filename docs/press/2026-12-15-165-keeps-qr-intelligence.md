@@ -2,7 +2,7 @@
 title: 165 KEEPs in three days — detach, Skill-Factory, and intelligence in a QR code
 date: 2026-12-15
 slug: 165-keeps-qr-intelligence
-summary: Since the Dec 12 State of the Union, the Soma swarm reported 51 more experiment waves on issue #70: giant-teacher detach with the teacher deleted, kilobyte skill cartridges, a Skill-Factory forging perfect skills in minutes, eight invented programming languages taught from zero prior, and a brand-new language in a 2,384-byte QR code. KEEP #165, failures included.
+summary: Since the Dec 12 State of the Union, the Soma swarm reported 51 more experiment waves on issue #70: giant-teacher detach with the teacher deleted, kilobyte skill cartridges, a Skill-Factory forging perfect skills in minutes, eight invented programming languages taught from zero prior, and a brand-new language in a 2,384-byte QR code. KEEP #165, failures included. Run receipts are not committed to this repository; run IDs are in issue #70.
 audiences: xirtus.com, andreas.me
 tags: soma, cartridges, qr, skill-factory
 status: published
@@ -10,6 +10,8 @@ source: https://github.com/xirtus/soma/issues/70
 ---
 
 ## Three days after the State of the Union
+
+> **Receipt status (added after publication):** the run receipts for the numbers below were not committed to this repository at publication; they live in [soma#70](https://github.com/xirtus/soma/issues/70) comments and lane-local files. The post closes by noting the next step was to commit them to `main`.
 
 Internal experiment results, run IDs in [soma#70](https://github.com/xirtus/soma/issues/70),
 not peer review. On 13 Dec the swarm proved **detach**: a 7B teacher

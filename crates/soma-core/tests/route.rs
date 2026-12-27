@@ -3,7 +3,7 @@
 //! shared cases in tests/data/route_cases.json (which the Python router wrote).
 
 use soma_core::bundle::Craft;
-use soma_core::route::{route, MAX_ON_DEMAND};
+use soma_core::route::{cosine_similarity, route, route_with_vectors, score_with_vectors, MAX_ON_DEMAND};
 use soma_core::value::{parse_json, Value};
 
 fn strs(v: Option<&Value>) -> Vec<String> {
@@ -70,4 +70,48 @@ fn a_pick_says_why_and_carries_the_hash_for_zebra() {
     assert_eq!((p[0].hash.as_str(), p[0].scale, p[0].score), ("blake3:aa", 1.0, 4.0));
     assert_eq!(p[0].why, r#"keyword "no_std", keyword "alloc", domain "rust""#);
     assert!(route(&[c], "nothing here", &[], MAX_ON_DEMAND).is_empty());
+}
+
+#[test]
+fn trigger_vectors_add_cosine_similarity_like_the_harness() {
+    assert!((cosine_similarity(&[1.0, 0.0], &[1.0, 0.0]) - 1.0).abs() < 1e-12);
+    assert_eq!(cosine_similarity(&[1.0, 0.0], &[0.0, 1.0]), 0.0);
+    assert_eq!(cosine_similarity(&[0.0, 0.0], &[1.0, 0.0]), 0.0);
+
+    let craft = Craft {
+        name: "rust-nostd".into(),
+        version: "0.1.0".into(),
+        kind: "lora".into(),
+        hash: "blake3:aa".into(),
+        dir: String::new(),
+        mount: "on_demand".into(),
+        weights: Vec::new(),
+        domains: Vec::new(),
+        keywords: Vec::new(),
+        exclusive_group: String::new(),
+        receipts: Vec::new(),
+        doc: Value::Null,
+    };
+    let (score, hits) = score_with_vectors(&craft, "nothing", &[], Some(&[1.0, 0.0]), Some(&[1.0, 0.0]));
+    assert!((score - 2.0).abs() < 1e-12);
+    assert!(hits.iter().any(|h| h == "trigger_vec"));
+
+    let picks = route_with_vectors(
+        std::slice::from_ref(&craft),
+        "nothing",
+        &[],
+        MAX_ON_DEMAND,
+        Some(&[1.0, 0.0]),
+        &[("rust-nostd", vec![1.0, 0.0])],
+    );
+    assert_eq!(picks.len(), 1);
+    let miss = route_with_vectors(
+        &[craft],
+        "nothing",
+        &[],
+        MAX_ON_DEMAND,
+        Some(&[1.0, 0.0]),
+        &[],
+    );
+    assert!(miss.is_empty());
 }

@@ -5,6 +5,7 @@ Pure Python. Stage implementations (which import MLX) are looked up lazily.
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import time
@@ -13,6 +14,61 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .recipe import Recipe, _digest
+
+_CONTENT_FINGERPRINT_LIMIT = 8 * 1024 * 1024
+
+
+def _bytes_sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _file_fingerprint(path: Path, *, content_limit: int | None = None) -> str:
+    if not path.exists():
+        return ""
+    if path.is_file():
+        size = path.stat().st_size
+        if content_limit is None or size <= content_limit:
+            return _bytes_sha256(path.read_bytes())
+        stat = path.stat()
+        return f"stat:{size}:{stat.st_mtime_ns}"
+    if path.is_dir():
+        entries: list[str] = []
+        total = 0
+        files = sorted(p for p in path.rglob("*") if p.is_file() and not p.is_symlink())
+        for f in files:
+            total += f.stat().st_size
+        use_content = content_limit is None or total <= content_limit
+        for f in files:
+            rel = f.relative_to(path).as_posix()
+            stat = f.stat()
+            if use_content:
+                entries.append(f"{rel}:{stat.st_size}:{_bytes_sha256(f.read_bytes())}")
+            else:
+                entries.append(f"{rel}:{stat.st_size}:{stat.st_mtime_ns}")
+        return _digest(entries)
+    return ""
+
+
+def _path_fingerprint(ref: str | None, *, content_limit: int | None = None) -> str:
+    if not ref:
+        return ""
+    return _file_fingerprint(Path(ref), content_limit=content_limit)
+
+
+def _data_input_fingerprint(data) -> dict:
+    """Content/structure fingerprints for inputs that stage digests must cover."""
+    out: dict[str, object] = {}
+    if data.heldout:
+        out["heldout"] = _path_fingerprint(data.heldout)
+    if data.calib is not None:
+        if data.calib.docs:
+            out["calib_docs"] = _path_fingerprint(data.calib.docs)
+        if data.calib.repos:
+            out["calib_repos"] = [
+                _path_fingerprint(r, content_limit=_CONTENT_FINGERPRINT_LIMIT)
+                for r in data.calib.repos
+            ]
+    return out
 
 MODEL_STAGES = {"quantize_mixed", "reap_prune", "recover_dwq"}
 
@@ -39,7 +95,17 @@ class Plan:
 
 def plan(recipe: Recipe) -> list[Plan]:
     plans: list[Plan] = []
-    digests = {"base": _digest([recipe.base, recipe.seed, recipe.data.model_dump(mode="json")])}
+    digests = {
+        "base": _digest(
+            [
+                recipe.base,
+                recipe.seed,
+                recipe.data.model_dump(mode="json"),
+                _data_input_fingerprint(recipe.data),
+                _path_fingerprint(recipe.base, content_limit=_CONTENT_FINGERPRINT_LIMIT),
+            ]
+        )
+    }
     kinds: dict[str, str] = {}
     model_of: dict[str, str] = {}  # stage id -> model it ran against
     cur_model, cur_teacher, cur_adapter = "base", None, None
@@ -229,16 +295,22 @@ def ensure_calibration(recipe: Recipe, state: dict, log: Callable[[str], None] =
         log(f"[calib] building {f} ({d.calib.kind})")
         state["calib"] = build_from_config(d.calib, str(f))
     if f.exists():
-        import hashlib
-
         sha = hashlib.sha256(f.read_bytes()).hexdigest()
+        inputs_sha = _digest(
+            [
+                sha,
+                _data_input_fingerprint(recipe.data),
+                _path_fingerprint(recipe.base, content_limit=_CONTENT_FINGERPRINT_LIMIT),
+            ]
+        )
         calib = state.setdefault("calib", {})
-        if calib.get("sha256") not in (None, sha) and state.get("stages"):
-            # Stage digests cover the recipe, not the bytes of the calibration file. Different
-            # rows make every earlier result stale, so none of it may be skipped or read as done.
-            log(f"[calib] {f} changed since the last run: all stages run again")
+        if calib.get("inputs_sha256") not in (None, inputs_sha) and state.get("stages"):
+            # Stage digests cover the recipe config, not the bytes of calibration/heldout inputs
+            # or local base weights. Different bytes make every earlier result stale.
+            log(f"[calib] {f} or its inputs changed since the last run: all stages run again")
             state["stages"] = {}
         calib["sha256"] = sha
+        calib["inputs_sha256"] = inputs_sha
 
 
 def _get_impl(kind: str) -> Callable:

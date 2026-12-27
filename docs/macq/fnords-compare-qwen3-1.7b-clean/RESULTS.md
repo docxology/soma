@@ -1,5 +1,9 @@
 # Fnords comparison on Qwen3-1.7B
 
+> **Calibration note:** this is the clean rerun whose logs back the README/ROADMAP headline. Its
+> calibration audit (`calib_audit.json` = `{"rows": 1500, "probe_lines": 6268, "probe_hits": 5}`)
+> still reports 5 probe hits; quote that caveat with the 1.004× number.
+
 Commit: c740df8. mlx 0.32.5 mlx-lm 0.32.2
 
 Run exit code: 0

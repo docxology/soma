@@ -172,6 +172,52 @@ def test_suite_needs_cmd_or_evals_and_builds_the_runner_command(monkeypatch, tmp
         suite_cmd(s)
 
 
+def test_suite_model_name_uses_default_model_for_mlx_lm_custom_cmd(monkeypatch):
+    from mlx_recover.recipe import SuiteConfig
+    from mlx_recover.stages.validate_gate import suite_model_name
+
+    monkeypatch.delenv("FNORDS_SERVER", raising=False)
+    custom = SuiteConfig(cmd=["eval", "{endpoint}", "{model}", "{out}", "{seed}"])
+    evals = SuiteConfig(evals="smoke")
+    assert suite_model_name(custom, "/models/x") == "default_model"
+    assert suite_model_name(evals, "/models/x") == "default_model"
+    assert suite_model_name(SuiteConfig(evals="smoke", server="zebra"), "/models/x") == "/models/x"
+    assert suite_model_name(SuiteConfig(evals="smoke", server=["srv", "{model}"]), "/models/x") == "/models/x"
+    monkeypatch.setenv("FNORDS_SERVER", "custom-srv {port}")
+    assert suite_model_name(custom, "/models/x") == "/models/x"
+
+
+def test_heldout_and_local_base_changes_invalidate_plan_digests(tmp_path):
+    from mlx_recover import runner
+    from mlx_recover.recipe import Recipe
+
+    heldout = tmp_path / "held.jsonl"
+    heldout.write_text('{"text": "alpha"}\n')
+    base_dir = tmp_path / "base-model"
+    base_dir.mkdir()
+    weights = base_dir / "model.safetensors"
+    weights.write_bytes(b"weights-v1")
+
+    r = Recipe.model_validate(
+        {
+            "name": "t",
+            "base": str(base_dir),
+            "data": {"path": str(tmp_path / "calib.jsonl"), "heldout": str(heldout)},
+            "stages": [{"stage": "teacher_dump"}],
+        }
+    )
+    d0 = {p.id: p.digest for p in runner.plan(r)}
+
+    heldout.write_text('{"text": "beta"}\n')
+    d1 = {p.id: p.digest for p in runner.plan(r)}
+    assert d1["teacher_dump"] != d0["teacher_dump"]
+
+    heldout.write_text('{"text": "beta"}\n')
+    weights.write_bytes(b"weights-v2-updated")
+    d2 = {p.id: p.digest for p in runner.plan(r)}
+    assert d2["teacher_dump"] != d1["teacher_dump"]
+
+
 def test_suite_signal_is_false_only_when_everything_scored_zero():
     from mlx_recover.stages.validate_gate import has_signal
 

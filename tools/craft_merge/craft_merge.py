@@ -19,14 +19,18 @@ Methods (all data-free: no task data or forward pass is used):
             Net Utility rank allocation (arXiv 2609.22237): SVD every source update, score each
             singular direction by its own-task benefit minus interference with other tasks'
             row spaces, keep the top --rank x (modules) positive directions over all modules and
-            tasks, then merge the kept parts with TA / TIES / DARE. Per-module rank varies.
+            tasks, then merge the kept parts with TA / TIES / DARE. Per-module rank varies and
+            --weights scale the source updates inside the utility scoring.
 
   python craft_merge.py --method nu-ta --rank 16 --out merged/ a.craft b.craft c.craft
-  python craft_merge.py --method concat --weights 1,1,0.5 --out merged/ a/ b/ c/
+  python craft_merge.py --method concat --weights 1,1,0.5 --out merged/ a/ b/ c/ --base blake3:…
 
-The output is an mlx-lm adapter directory with scale 1.0 (scales folded into the factors) and every
-module zero-padded to the largest kept rank, plus merge.json with the real per-module ranks.
-Needs numpy and safetensors only.
+Bare adapter directories (no craft.toml) carry no base hash and require --base <hash/identity>;
+craft inputs compare their craft.toml base hashes and reject mismatches. The output is an mlx-lm
+adapter directory with scale 1.0 (scales folded into the factors) and every module zero-padded to
+the largest kept rank (mlx-lm's adapter_config has a single rank, so lower-rank modules get zero
+columns); merge.json records the real per-module ranks plus unpadded/padded element counts and the
+padding percentage. Needs numpy and safetensors only.
 """
 import argparse
 import hashlib
@@ -89,9 +93,12 @@ def save_lora(out, mods, cfg_like, info):
     out.mkdir(parents=True, exist_ok=True)
     rmax = max(1, max(P.shape[1] for P, _ in mods.values()))
     tensors, ranks = {}, {}
+    unpadded_elements = padded_elements = 0
     for m, (P, Q) in sorted(mods.items()):
         r = P.shape[1]
         ranks[m] = r
+        unpadded_elements += r * (P.shape[0] + Q.shape[1])
+        padded_elements += rmax * (P.shape[0] + Q.shape[1])
         a = np.zeros((Q.shape[1], rmax), np.float32)
         b = np.zeros((rmax, P.shape[0]), np.float32)
         a[:, :r] = Q.T
@@ -103,7 +110,10 @@ def save_lora(out, mods, cfg_like, info):
     cfg = {k: v for k, v in cfg_like.items() if k != "lora_parameters"}
     cfg["lora_parameters"] = lp
     (out / "adapter_config.json").write_text(json.dumps(cfg, indent=2) + "\n")
-    info = dict(info, ranks=ranks, padded_rank=rmax, mean_rank=round(sum(ranks.values()) / len(ranks), 2))
+    padding_pct = round(100.0 * (padded_elements / unpadded_elements - 1.0), 2) if unpadded_elements else 0.0
+    info = dict(info, ranks=ranks, padded_rank=rmax, mean_rank=round(sum(ranks.values()) / len(ranks), 2),
+                unpadded_elements=unpadded_elements, padded_elements=padded_elements,
+                padding_pct=padding_pct)
     (out / "merge.json").write_text(json.dumps(info, indent=2) + "\n")
     return info
 
@@ -171,22 +181,30 @@ def dare_dense(deltas, weights, density, rng):
 
 # ---------------------------------------------------------------- Net Utility (arXiv 2609.22237)
 
-def heterogeneity(loras):
+def heterogeneity(loras, weights=None):
     """h = Var_i log ||dW_i||_F^2 over tasks (paper eq. 10); alpha = 0 when tasks differ a lot."""
+    weights = list(weights or [1.0] * len(loras))
     e = []
-    for L in loras:
+    for L, weight in zip(loras, weights):
         tot = 0.0
         for P, Q in L.values():
             _, s, _ = thin_svd(P, Q)
-            tot += float((s ** 2).sum())
+            tot += float(((weight * s) ** 2).sum())
         e.append(math.log(max(tot, 1e-30)))
     return float(np.var(e))
 
 
-def net_utility(loras, modules, rank, alpha=None, lam=None):
-    """Select singular directions. Returns (selection, info) where selection[m][i] = (U, s, Vt) kept."""
+def net_utility(loras, modules, rank, alpha=None, lam=None, weights=None):
+    """Select singular directions. Returns (selection, info) where selection[m][i] = (U, s, Vt) kept.
+
+    ``weights`` scale each source update (w_i * dW_i) inside the utility score, so a source with
+    weight zero contributes neither benefit nor interference. Returned components stay unscaled;
+    merge() applies each weight exactly once when building the output factors.
+    """
+    n = len(loras)
+    weights = [float(w) for w in (list(weights) if weights is not None else [1.0] * n)]
     if alpha is None:
-        h = heterogeneity(loras)
+        h = heterogeneity(loras, weights)
         alpha = 0 if h > 1.0 else 1
     else:
         h = None
@@ -195,18 +213,20 @@ def net_utility(loras, modules, rank, alpha=None, lam=None):
     for m in modules:
         svds = [thin_svd(*L[m]) if m in L else (None, np.zeros(0), None) for L in loras]
         comps[m] = svds
-        w = [float((s ** (2 + 2 * alpha)).sum()) for _, s, _ in svds]
+        w = [float(((wj * s) ** (2 + 2 * alpha)).sum()) for (_, s, _), wj in zip(svds, weights)]
         for j, (_, sj, Vj) in enumerate(svds):
             if sj.size == 0 or w[j] <= 0:
                 continue
+            swj = weights[j] * sj
             c = np.zeros(sj.size)
             for i, (_, si, Vi) in enumerate(svds):
                 if i == j or si.size == 0 or w[i] <= 0:
                     continue
                 ov = (Vj @ Vi.T) ** 2                      # (k, n) squared cosines
-                c += ov @ (si ** (2 * alpha) / w[i])
-            benefit.append(sj ** (2 + 2 * alpha) / w[j])
-            inter.append(sj ** 2 * c)
+                swi = weights[i] * si
+                c += ov @ (swi ** (2 * alpha) / w[i])
+            benefit.append(swj ** (2 + 2 * alpha) / w[j])
+            inter.append(swj ** 2 * c)
             idx += [(m, j, k) for k in range(sj.size)]
     benefit = np.concatenate(benefit) if benefit else np.zeros(0)
     inter = np.concatenate(inter) if inter else np.zeros(0)
@@ -288,7 +308,7 @@ def merge(loras, method, *, weights=None, rank=16, density=0.2, seed=0, alpha=No
 
     if method.startswith("nu-"):
         op = method[3:]
-        sel, nu = net_utility(loras, modules, rank, alpha=alpha, lam=lam)
+        sel, nu = net_utility(loras, modules, rank, alpha=alpha, lam=lam, weights=weights)
         info.update(rank=rank, density=density if op != "ta" else None, net_utility=nu)
         for m in modules:
             kept = [(c, w) for c, w in zip(sel[m], weights) if c is not None]
@@ -321,17 +341,25 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--alpha", type=int, choices=[0, 1], help="Net Utility geometry exponent (default: by heterogeneity)")
     ap.add_argument("--lam", type=float, help="Net Utility interference weight (default: median ratio)")
+    ap.add_argument("--base", help="base hash/identity for bare adapter inputs (required when any source lacks craft.toml)")
     a = ap.parse_args(argv)
     bases = [craft_base(s) for s in a.sources]
-    hashes = {b.get("hash") for b in bases if b}
+    hashes = {b.get("hash") for b in bases if b and b.get("hash")}
     if len(hashes) > 1:
         raise SystemExit(f"sources are on different bases: {sorted(hashes)}")
+    base_assertion = (a.base or "").strip() or None
+    if any(b is None or not b.get("hash") for b in bases) and base_assertion is None:
+        raise SystemExit("bare adapter inputs need --base <base hash/identity> (craft.toml inputs carry their own base hash)")
+    if base_assertion and hashes and base_assertion not in hashes:
+        raise SystemExit(f"--base {base_assertion!r} does not match craft.toml base hash(es) {sorted(hashes)}")
     loras, cfgs = zip(*[load_lora(s) for s in a.sources])
     weights = [float(x) for x in a.weights.split(",")] if a.weights else None
     if weights and len(weights) != len(loras):
         raise SystemExit("--weights needs one value per source")
     mods, info = merge(list(loras), a.method, weights=weights, rank=a.rank, density=a.density, seed=a.seed,
                        alpha=a.alpha, lam=a.lam)
+    base_id = base_assertion or (next(iter(hashes)) if len(hashes) == 1 else None)
+    info["base"] = base_id
     keys = sorted({k for c in cfgs for k in c.get("lora_parameters", {}).get("keys", [])})
     cfg = dict(cfgs[0])
     cfg["lora_parameters"] = dict(cfg.get("lora_parameters", {}), keys=keys or None)
@@ -339,7 +367,8 @@ def main(argv=None):
     src = []
     for s, b in zip(a.sources, bases):
         h = hashlib.sha256((adapter_dir(s) / "adapters.safetensors").read_bytes()).hexdigest()
-        src.append({"path": str(s), "adapters_sha256": h, "base": (b or {}).get("hash")})
+        src.append({"path": str(s), "adapters_sha256": h,
+                    "base": (b or {}).get("hash") or base_id})
     info["source_adapters"] = src
     info = save_lora(a.out, mods, cfg, info)
     print(json.dumps({k: v for k, v in info.items() if k not in ("ranks", "source_adapters")}, indent=2))

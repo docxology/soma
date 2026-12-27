@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! DRAFT — proposed `crates/soma-core/src/governed.rs`.
+//! DRAFT — proposed `crates/soma-core/src/governed.rs` (this source file does not exist yet).
 //! Formalises the v2 closing test: every mechanism declares its rule,
 //! where it is written, who can inspect it, its byte/compute ceiling,
 //! and the BLAKE3 receipt that proves it ran. No declaration, no merge.
@@ -9,8 +9,14 @@
 //! (epoch-pinned tree hash), `lineage.rs` (BLAKE3 Merkle root),
 //! `strata_pager.rs` (expert demand-paging — note: paging, not lineage
 //! lifecycle; lineage strata belong in `lineage.rs` or a new module).
+//!
+//! Digest fields use the same `"blake3:<64 lowercase hex>"` strings as
+//! `policy.rs` and `lineage.rs`; executions return a receipt even on
+//! refusal.
 
 #![allow(dead_code)]
+
+use alloc::string::String;
 
 /// Who may inspect a mechanism's rule and receipts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,8 +36,9 @@ pub struct Budget {
     pub max_bytes_written_per_epoch: u64,
     pub max_compute_units_per_epoch: u64,
     pub max_resident_bytes: u64,
-    /// Curiosity/sleep work additionally binds to SleepGate
-    /// thermal/idle envelopes; zero means "idle only".
+    /// Curiosity/sleep work additionally binds to a proposed thermal/idle
+    /// envelope gate; zero means "idle only". (Distinct from the temporal
+    /// fact-forgetting `SleepGate` in soma-runtime's `continuum_memory.rs`.)
     pub max_thermal_milliwatts: u32,
 }
 
@@ -55,19 +62,27 @@ pub enum Refusal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Receipt {
     pub mechanism_id: &'static str,
-    pub rule_version_hash: [u8; 32], // BLAKE3 of policy/handbook text
-    pub input_hash: [u8; 32],
-    pub output_hash: [u8; 32],
+    pub rule_version_hash: String, // "blake3:<hex>" of policy/handbook text
+    pub input_hash: String,
+    pub output_hash: String,
     pub bytes_written: u64,
     pub compute_units: u64,
-    pub prev_receipt_hash: [u8; 32],
+    pub prev_receipt_hash: String,
+}
+
+/// Result of one governed execution: the receipt is always present,
+/// including on refusal (a refusal without a receipt did not happen).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub receipt: Receipt,
+    pub status: Result<(), Refusal>,
 }
 
 /// The five-part test as a trait. Implementing it is the price of merge.
 pub trait GovernedMechanism {
     /// 1. What is the rule? Stable ID + versioned rule text hash.
     const MECHANISM_ID: &'static str;
-    fn rule_version_hash(&self) -> [u8; 32];
+    fn rule_version_hash(&self) -> String;
 
     /// 2. Where is it written? Path in bundle/repo, epoch-pinned.
     fn rule_location(&self) -> &'static str;
@@ -80,7 +95,7 @@ pub trait GovernedMechanism {
 
     /// 5. What receipt proves it ran? Produced on every execution,
     ///    including refusals (a refusal without a receipt did not happen).
-    fn execute(&mut self, input_hash: [u8; 32]) -> Result<Receipt, Refusal>;
+    fn execute(&mut self, input_hash: String) -> Outcome;
 }
 
 /// Sovereign operator fork: the operator may rotate keys and move
@@ -89,10 +104,10 @@ pub trait GovernedMechanism {
 /// The fork event itself is receipted under both rule versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SovereignFork {
-    pub parent_lineage_root: [u8; 32],
-    pub old_rule_version_hash: [u8; 32],
-    pub new_rule_version_hash: [u8; 32],
-    pub operator_key_fingerprint: [u8; 32],
+    pub parent_lineage_root: String,
+    pub old_rule_version_hash: String,
+    pub new_rule_version_hash: String,
+    pub operator_key_fingerprint: String,
 }
 
 /// Inheritance is pull-only. A retiring lineage publishes cartridges to
@@ -101,8 +116,8 @@ pub struct SovereignFork {
 /// in this schema — toxic inheritance has no encoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InheritanceOffer {
-    pub cartridge_hash: [u8; 32],
-    pub provenance_receipt_hash: [u8; 32],
-    pub offered_by_lineage_root: [u8; 32],
+    pub cartridge_hash: String,
+    pub provenance_receipt_hash: String,
+    pub offered_by_lineage_root: String,
     // Deliberately no `heir` field: the receiver chooses, not the sender.
 }

@@ -1,0 +1,16 @@
+name: docs-check
+on:
+  pull_request:
+    paths: ['docs/press/**', 'notebook/**', 'tools/docs_check.py', '.github/workflows/docs-check.yml']
+  push:
+    branches: [main]
+    paths: ['docs/press/**', 'notebook/**', 'tools/docs_check.py', '.github/workflows/docs-check.yml']
+jobs:
+  links:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Relative links and local paths in docs/press and notebook
+        run: python tools/docs_check.py

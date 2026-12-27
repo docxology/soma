@@ -770,25 +770,23 @@ class CompositionalEngramDreamer:
         *,
         candidate_fn: Optional[Callable[[str, Sequence[DualKeyEngram]], str]] = None,
     ) -> str:
-        """Generate a compositional candidate anchored by frozen teacher immutability."""
+        """Generate a compositional candidate anchored by frozen teacher immutability.
+
+        Requires an explicit ``candidate_fn`` (real model decoding/scoring);
+        template-string fallback is rejected so placeholder candidates cannot
+        pass verification.
+        """
         if self.teacher_anchor is not None:
             self.teacher_anchor.assert_immutable()
 
-        if candidate_fn is not None:
-            candidate = str(candidate_fn(prompt, engrams))
-        else:
-            actions = [f"{e.cue_key}: {e.winning_action}" for e in engrams]
-            invariants = [e.invariant for e in engrams]
-            candidate = (
-                "Verified compositional plan: "
-                + " AND ".join(actions)
-                + " | Satisfies: "
-                + "; ".join(invariants)
+        if candidate_fn is None:
+            raise ValueError(
+                "CompositionalEngramDreamer.generate_candidate requires an explicit "
+                "candidate_fn (model decoding/scoring); refusing to emit a template placeholder"
             )
-            if self.teacher_anchor is not None:
-                raw_bytes = [((b % 125) + 1) for b in candidate.encode("utf-8")[:32]] or [1, 2]
-                qry = mx.array([raw_bytes], dtype=mx.int32)
-                _ = self.teacher_anchor.context_logits(None, qry)
+        candidate = str(candidate_fn(prompt, engrams))
+        if not candidate.strip():
+            raise ValueError("candidate_fn returned an empty candidate")
 
         if self.teacher_anchor is not None:
             self.teacher_anchor.assert_immutable()

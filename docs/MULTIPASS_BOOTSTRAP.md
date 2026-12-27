@@ -11,8 +11,8 @@ All encryption happens locally using Leeloo Multipass's `/v1/media-sync` wire fo
 Run `soma.multipass_sync setup` on your primary Mac — no manual JSON editing or URL hunting required:
 
 ```zsh
-PYTHONPATH=/Users/xmacbookm5/Projects/soma/macq-src/packages/soma-contract:/Users/xmacbookm5/Projects/soma/macq-src/packages/soma-harness \
-  /Users/xmacbookm5/Projects/soma/soma-sleep/.venv-sleep/bin/python -m soma.multipass_sync setup \
+PYTHONPATH=packages/soma-contract:packages/soma-harness \
+  python -m soma.multipass_sync setup \
   --server https://passport.example \
   --token-out ~/.soma/multipass_device_token
 ```
@@ -35,8 +35,8 @@ Run `soma.multipass_sync bootstrap` on the new Mac. It renders the **terminal QR
 - `~/.soma/multipass.env` (`0600`) exporting `ANTHROPIC_API_KEY`, `VEGAVIS_API_KEY`, `SOMA_HUB_URL`, and `SOMA_MONTHLY_CAP_USD`
 
 ```zsh
-PYTHONPATH=/Users/xmacbookm5/Projects/soma/macq-src/packages/soma-contract:/Users/xmacbookm5/Projects/soma/macq-src/packages/soma-harness \
-  /Users/xmacbookm5/Projects/soma/soma-sleep/.venv-sleep/bin/python -m soma.multipass_sync bootstrap \
+PYTHONPATH=packages/soma-contract:packages/soma-harness \
+  python -m soma.multipass_sync bootstrap \
   --server https://passport.example \
   --device-name "Mac-M5-Ultra" \
   --token-out ~/.soma/multipass_device_token
@@ -80,8 +80,8 @@ If you prefer pushing a custom JSON bundle (never commit it, and delete it after
 Push via CLI (pairs interactively via QR + browser pop-up if `--device-token` / `MULTIPASS_DEVICE_TOKEN` is omitted; supports `--no-browser` and `--no-qr`):
 
 ```zsh
-PYTHONPATH=/Users/xmacbookm5/Projects/soma/macq-src/packages/soma-contract:/Users/xmacbookm5/Projects/soma/macq-src/packages/soma-harness \
-  /Users/xmacbookm5/Projects/soma/soma-sleep/.venv-sleep/bin/python -m soma.multipass_sync push \
+PYTHONPATH=packages/soma-contract:packages/soma-harness \
+  python -m soma.multipass_sync push \
   --server https://passport.example \
   --bundle ./bundle.json \
   --expected-revision 0

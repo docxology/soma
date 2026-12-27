@@ -26,6 +26,13 @@ fn unhex(h: &str) -> Result<Vec<u8>, String> {
     (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).map_err(|e| e.to_string())).collect()
 }
 
+fn unhex_lower(h: &str) -> Result<Vec<u8>, String> {
+    if !h.len().is_multiple_of(2) || !h.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(format!("not lowercase hex: {h}"));
+    }
+    (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).map_err(|e| e.to_string())).collect()
+}
+
 /// The bytes that get signed for a document.
 pub fn message(doc: &Value) -> Result<Vec<u8>, String> {
     let schema = doc.get("schema").and_then(|v| v.str()).ok_or("document has no schema")?;
@@ -42,7 +49,10 @@ pub fn public_key_string(k: &SigningKey) -> String {
 
 pub fn parse_public_key(s: &str) -> Result<VerifyingKey, String> {
     let h = s.strip_prefix("ed25519:").ok_or_else(|| format!("{s}: public keys look like ed25519:<64 hex>"))?;
-    let b: [u8; 32] = unhex(h)?.try_into().map_err(|_| format!("{s}: not 32 bytes"))?;
+    if h.len() != 64 {
+        return Err(format!("{s}: not 32 bytes"));
+    }
+    let b: [u8; 32] = unhex_lower(h)?.try_into().map_err(|_| format!("{s}: not 32 bytes"))?;
     VerifyingKey::from_bytes(&b).map_err(|e| format!("{s}: {e}"))
 }
 
@@ -62,12 +72,22 @@ pub fn sign(doc: &mut Value, key: &SigningKey) -> Result<(), String> {
 /// Checks the document's signature and returns the key that made it.
 pub fn verify(doc: &Value) -> Result<String, String> {
     let sig = doc.get("signature").ok_or("not signed")?;
+    let Value::Obj(fields) = sig else {
+        return Err("signature is not a table".into());
+    };
+    if fields.len() != 3 || !fields.iter().all(|(k, _)| matches!(k.as_str(), "alg" | "public_key" | "value")) {
+        return Err("signature must contain exactly alg, public_key and value".into());
+    }
     if crate::str_at(sig, &["alg"]) != "ed25519" {
         return Err("signature alg is not ed25519".into());
     }
-    let pk_s = crate::str_at(sig, &["public_key"]);
+    let pk_s = sig.get("public_key").and_then(Value::str).ok_or("signature public_key is not a string")?;
     let pk = parse_public_key(pk_s)?;
-    let v: [u8; 64] = unhex(crate::str_at(sig, &["value"]))?.try_into().map_err(|_| "signature is not 64 bytes")?;
+    let val_s = sig.get("value").and_then(Value::str).ok_or("signature value is not a string")?;
+    if val_s.len() != 128 || !val_s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err("signature value is not 128 lowercase hex digits".into());
+    }
+    let v: [u8; 64] = unhex_lower(val_s)?.try_into().map_err(|_| "signature is not 64 bytes")?;
     pk.verify(&message(doc)?, &Signature::from_bytes(&v)).map_err(|_| "signature does not match the document".to_string())?;
     Ok(pk_s.to_string())
 }
@@ -162,5 +182,30 @@ mod tests {
         assert!(verify_by(&d, &["ed25519:00".into()]).is_err());
         crate::set(&mut d, "x", Value::Int(2));
         assert!(verify(&d).is_err());
+    }
+
+    #[test]
+    fn signature_table_is_strict() {
+        let key = SigningKey::from_bytes(&[9u8; 32]);
+        let mut d = obj(vec![("schema", s("soma.receipt/0.1")), ("x", Value::Int(1))]);
+        sign(&mut d, &key).unwrap();
+        let pk = public_key_string(&key);
+        // Uppercase hex, extra fields and wrong shapes are refused instead of normalized.
+        let mut extra = d.clone();
+        if let Value::Obj(sig) = extra.get_mut("signature").unwrap() {
+            sig.push(("extra".into(), Value::Bool(true)));
+        }
+        assert!(verify(&extra).is_err());
+        let mut upper = d.clone();
+        if let Value::Obj(sig) = upper.get_mut("signature").unwrap() {
+            for (k, v) in sig.iter_mut() {
+                if k == "public_key" || k == "value" {
+                    let upper = v.str().unwrap().to_ascii_uppercase();
+                    *v = Value::Str(upper);
+                }
+            }
+        }
+        assert!(verify(&upper).is_err());
+        assert!(verify_by(&d, &[pk]).is_ok());
     }
 }

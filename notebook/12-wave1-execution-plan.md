@@ -19,8 +19,9 @@ receipt formats — schema follows evidence, not the reverse.
 
 On merged `main`: `cargo test --release --workspace`, `pytest`,
 `soma benchmark`. Record the Composite Soma RSI Index (97.03/100
-pre-merge, internal grand benchmark — label it that way) and tag
-`v1.0-merged`. Red suite = stop and report. No Wave 1 on a red baseline.
+pre-merge, internal grand benchmark — label it that way; the receipt is not
+archived in-repo) and tag `v1.0-merged`. Red suite = stop and report. No
+Wave 1 on a red baseline.
 
 ## Step 1 — M-S1 Spine Error Atlas
 
@@ -35,9 +36,11 @@ Publish the confusion matrix either way.
 
 Extend `packages/mlx-recover/src/mlx_recover/lejepa_distill.py` and
 `packages/soma-harness/soma/critic.py`: failure-prediction head on the
-h_mid residual tap + Jensen–Shannon surprise from Step 1. Wire trigger
-into soma-solve / `packages/soma-harness/soma/server_v2.py`
-(best_of="auto") to escalate to verifiers/cartridges.
+h_mid residual tap + Jensen–Shannon surprise from Step 1. Wire the trigger
+into the living server (`packages/soma-harness/soma/server_v2.py`,
+`best_of="auto"`) to escalate to verifiers/cartridges. Note that
+`crates/soma-runtime/src/bin/soma-solve.rs` is a separate standalone Rust
+binary and is not wired to `server_v2.py`.
 KEEP gate: catches ≥50% of spine errors at ≤10% false-fire on held-out.
 Escalations are deterministic policy outputs with rule IDs and declared
 budgets — this changes runtime behaviour, so it is governed even though
@@ -49,8 +52,10 @@ Qwen, Llama, DeepSeek-R1-Distill, Granite on shared evals prompts
 (Colab lanes per `02-deepseek-on-colab.md`, local MLX refinery). Distil
 consensus AND dissent map via
 `packages/mlx-recover/src/mlx_recover/engram_distill.py` into a 16 KB
-EGM .lobe. KEEP gate: beats best single-teacher cartridge on held-out
-dissent cases. Pin model revisions in the receipt.
+in-memory EGM bank (note the runtime `.lobe` cartridge is 4096 × f32; the
+current GGUF export writes a 32,768-byte f32 tensor). KEEP gate: beats best
+single-teacher cartridge on held-out dissent cases. Pin model revisions in
+the receipt.
 
 ## Unified roadmap after Wave 1
 
@@ -60,21 +65,24 @@ dissent cases. Pin model revisions in the receipt.
 | 1 Wave 1 + Signal | M-S1 Atlas, M-S2 Disagreement, M-S3 Ensemble + Contrastive Trap Masking | lejepa_distill.py, engram_distill.py, critic.py, egm/ | ≥3× atlas isolation; ≥50% catch at ≤10% false-fire |
 | 2 Wave 2 + Speed | M-S4 Spine-Swap, M-S5 Portability, M-S6 Spine as Organ + Pure-Rust Metal TTT | lineage.rs, egm_port.rs, soma-runtime, inplace_ttt.py | ≥95% retention across two spine families |
 | 3 Wave 3 Generational | M-S7 Detach the System, M-S8 Correction Memory, M-S9 Adversarial Curriculum, M-S10 Spine Breeding | sleep_dream_cycle.py, bicameral_mdlm.py, soma-distill, soma-hub | New detached spine alone beats old spine alone, held-out |
-| 4 Wave 4 + SexOS | M-S11 Anti-Collapse, M-S12 Constitutional Amendment + SexOS landing | policy.rs, SleepGate, soma-hub, SexOS | Diversity law halts autophagy 1 gen early; signed fork receipts verify |
+| 4 Wave 4 + SexOS | M-S11 Anti-Collapse, M-S12 Constitutional Amendment + SexOS landing | policy.rs, budget/idle gate (proposed, see `governed-mechanism-draft.rs`), soma-hub, SexOS | Diversity law halts autophagy 1 gen early; signed fork receipts verify |
 
 ## Rules across all waves
 
 - **Trap masking:** correction trajectories go in a separate trap
   bitmask/anti-error .lobe, never subtracted inside the positive 16 KB
-  HRR vector (preserve 97.67% recall).
-- **Coarse spine routing (M-S6):** page spines at the soma-solve task
-  boundary using the Error Atlas, not per-token; avoid unified-memory
-  swap stalls on 16 GB Apple Silicon.
+  HRR vector (preserve the reported 97.67% internal recall; receipt not
+  archived in-repo).
+- **Coarse spine routing (M-S6):** page spines at the solver/task boundary
+  (`soma-solve` / the living server) using the Error Atlas, not per-token;
+  avoid unified-memory swap stalls on 16 GB Apple Silicon.
 - **KILL receipts are mandatory** and immutable in soma-hub, so M-S9
   never re-explores falsified hypotheses. Forgetting applies to working
   memory, never to provenance.
 - **Budgets declared up front** (bytes, compute, thermal); curiosity and
-  sleep bind to SleepGate envelopes and byte-write quotas.
+  sleep bind to budget/idle envelopes and byte-write quotas (named SleepGate
+  in `10-mind-of-future-ai.md`; distinct from the temporal fact-forgetting
+  `SleepGate` in `crates/soma-runtime/src/continuum_memory.rs`).
 - **Refusals are closed-enum deterministic checks** in policy.rs, never
   model self-reports. Inheritance pull-only. Sovereign fork over
   overwrite. See `10-mind-of-future-ai.md` amendments.

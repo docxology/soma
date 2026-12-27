@@ -147,13 +147,17 @@ Four edge cases, hardened:
    queries, gated by the receiving mind's own quarantine check. The
    schema has no `heir` field: push inheritance is unrepresentable.
 4. **Hardware exhaustion.** Curiosity, education, and sleep-dreaming bind
-   to SleepGate thermal/idle envelopes and strict byte-write quotas per
-   epoch. SSD wear and battery are budgets, not externalities.
+   to a proposed thermal/idle envelope gate (called SleepGate here; note the
+   existing `SleepGate` in `crates/soma-runtime/src/continuum_memory.rs` is a
+   temporal fact-forgetting gate, not a thermal envelope) and strict
+   byte-write quotas per epoch. SSD wear and battery are budgets, not
+   externalities.
 
 Note on modules: `crates/soma-core/src/policy.rs` is already a
 deterministic fail-closed gate (`ApprovalTier`, `MutationScope` incl.
 `HandbookAxioms`, `SoulMd`, `Tier0Spine`). `strata_pager.rs` is expert
 demand-paging, not lineage lifecycle; lineage strata belong in
 `lineage.rs` (BLAKE3 Merkle root). The five-part closing test is drafted
-as a Rust trait in `notebook/governed-mechanism-draft.rs`, proposed for
-`crates/soma-core/src/governed.rs`: no declaration, no merge.
+as a Rust trait in `notebook/governed-mechanism-draft.rs`, proposed for a
+future `crates/soma-core/src/governed.rs` (that source file does not exist
+yet; the notebook draft is the only copy): no declaration, no merge.

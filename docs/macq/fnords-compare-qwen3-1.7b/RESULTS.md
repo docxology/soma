@@ -1,5 +1,10 @@
 # Fnords comparison on Qwen3-1.7B
 
+> **Superseded.** This run calibrated on repositories that included the eval-task sources. It is kept
+> for the record only. The clean rerun for the headline numbers is
+> [`../fnords-compare-qwen3-1.7b-clean/`](../fnords-compare-qwen3-1.7b-clean/RESULTS.md), whose
+> calibration audit (`calib_audit.json`) still reports `probe_hits: 5`.
+
 Commit: e82947b. mlx 0.32.5 mlx-lm 0.32.2
 
 Run exit code: 0

@@ -116,10 +116,39 @@ def test_net_utility_drops_conflicting_duplicate():
     assert info["net_utility"]["kept"] == 0
 
 
+def test_net_utility_weights_drive_selection():
+    a, b = lora(1), lora(2)
+    sel, _ = cm.net_utility([a, b], MODS, rank=8, weights=[1.0, 0.0], alpha=1, lam=0.0)
+    for m in MODS:
+        assert sel[m][0] is not None
+        assert sel[m][1] is None
+
+
+def test_net_utility_weighted_merge_applies_weights_once():
+    a, b = lora(1), lora(2)
+    out, _ = cm.merge([a, b], "nu-ta", rank=8, weights=[2.0, 0.5], alpha=1, lam=0.0)
+    for m in MODS:
+        want = 2.0 * (a[m][0] @ a[m][1]) + 0.5 * (b[m][0] @ b[m][1])
+        np.testing.assert_allclose(out[m][0] @ out[m][1], want, atol=1e-8)
+
+
+def test_bare_adapters_require_base_assertion(tmp_path):
+    a, b = lora(1), lora(2)
+    da, db = write(tmp_path, "a", a), write(tmp_path, "b", b)
+    with pytest.raises(SystemExit, match="--base"):
+        cm.main([str(da), str(db), "--method", "concat", "--out", str(tmp_path / "m")])
+    cm.main([str(da), str(db), "--method", "concat", "--base", "blake3:bare",
+             "--out", str(tmp_path / "m")])
+    info = json.loads((tmp_path / "m" / "merge.json").read_text())
+    assert info["base"] == "blake3:bare"
+    assert info["unpadded_elements"] > 0 and info["padded_elements"] >= info["unpadded_elements"]
+
+
 def test_cli_roundtrip_and_base_check(tmp_path):
     a, b = lora(1), lora(2)
     da, db = write(tmp_path, "a", a), write(tmp_path, "b", b)
-    cm.main([str(da), str(db), "--method", "concat", "--out", str(tmp_path / "m")])
+    cm.main([str(da), str(db), "--method", "concat", "--base", "blake3:bare",
+             "--out", str(tmp_path / "m")])
     back, cfg = cm.load_lora(tmp_path / "m")
     assert cfg["lora_parameters"]["scale"] == 1.0
     for m in MODS:
@@ -127,7 +156,8 @@ def test_cli_roundtrip_and_base_check(tmp_path):
     info = json.loads((tmp_path / "m" / "merge.json").read_text())
     assert info["padded_rank"] == 8
     # nu-ta pads uneven ranks with zeros and still reads back exactly.
-    cm.main([str(da), str(db), "--method", "nu-ta", "--rank", "3", "--out", str(tmp_path / "n")])
+    cm.main([str(da), str(db), "--method", "nu-ta", "--rank", "3", "--base", "blake3:bare",
+             "--out", str(tmp_path / "n")])
     info = json.loads((tmp_path / "n" / "merge.json").read_text())
     assert info["padded_rank"] == max(info["ranks"].values())
     # Crafts on different bases are refused.
@@ -139,6 +169,9 @@ def test_cli_roundtrip_and_base_check(tmp_path):
         (c / "craft.toml").write_text(f'[base]\nhash = "blake3:{h}"\n')
     with pytest.raises(SystemExit, match="different bases"):
         cm.main([str(tmp_path / "a.craft"), str(tmp_path / "b.craft"), "--method", "ta", "--out", str(tmp_path / "x")])
+    with pytest.raises(SystemExit, match="does not match"):
+        cm.main([str(tmp_path / "a.craft"), "--method", "ta", "--base", "blake3:zz",
+                 "--out", str(tmp_path / "y")])
 
 
 def test_truncate_fallback_matches_svd(monkeypatch):

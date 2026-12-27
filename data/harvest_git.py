@@ -95,7 +95,7 @@ def examine(repo, h, parent, crate, files, a):
         return None
     if not is_standalone(repo, h, crate) or not is_standalone(repo, parent, crate):
         return None
-    editable, code_lines, inline_tests_changed, adds_api, max_len = [], 0, False, False, 0
+    editable, test_changed, code_lines, adds_api, max_len = [], set(), 0, False, 0
     for _, p in src:
         before, after = show(repo, parent, p), show(repo, h, p)
         if before is None or after is None:
@@ -106,13 +106,15 @@ def examine(repo, h, parent, crate, files, a):
         except ValueError:
             return None
         added, removed = changed_lines(code_b, code_a)
+        rel = p[len(crate) + 1:]
         if tests_b != tests_a:
-            inline_tests_changed = True
+            test_changed.add(rel)
         if added or removed:
-            editable.append(p[len(crate) + 1:])
+            editable.append(rel)
             code_lines += len(added) + len(removed)
             adds_api = adds_api or any(_API.match(l) for l in added)
             max_len = max(max_len, code_b.count("\n"))
+    inline_tests_changed = bool(test_changed & set(editable))
     if not editable or not (inline_tests_changed or tests):
         return None
     if code_lines > a.max_code_lines or len(editable) > a.max_files or max_len > a.max_file_lines:

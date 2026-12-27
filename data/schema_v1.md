@@ -8,6 +8,7 @@ One (commit, crate) pair that looks like an eval task.
 
 | Field | Meaning |
 | --- | --- |
+| `schema` | Always `soma.data.candidate/v1`. |
 | `repo` | Public name of the repository, e.g. `xirtus/Sex`. |
 | `commit`, `parent` | The fix and the commit before it (full hashes). |
 | `date`, `subject`, `body` | Commit metadata. `body` is empty when the commit also touched other crates. |
@@ -16,6 +17,7 @@ One (commit, crate) pair that looks like an eval task.
 | `test_files` | Files under `tests/` added or changed by the commit. |
 | `inline_tests` | True if a `#[cfg(test)]` module changed. |
 | `code_lines` | Added plus removed non-test lines. |
+| `largest_file_lines` | Line count of the largest source file before the change. |
 | `adds_api` | True if the change adds a function, type or constant. Tests may then need names the prompt must give. |
 | `focused` | True if the commit touched nothing outside this crate. |
 | `fixish` | True if the subject reads like a bug fix. |

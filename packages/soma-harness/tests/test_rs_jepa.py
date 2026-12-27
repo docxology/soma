@@ -196,7 +196,8 @@ def test_predict_and_rank_and_save_load(tmp_path: Path) -> None:
     assert len(ranked) == 2
     assert ranked[0]["score"] >= ranked[1]["score"]
     for item in ranked:
-        assert {"candidate", "pass_prob", "expected_cost", "self_alignment", "score"} <= set(item)
+        assert {"index", "candidate", "pass_prob", "expected_cost", "self_alignment", "score"} <= set(item)
+        assert item["candidate"] == ["free(buf); return 0;", "return 0;"][item["index"]]
 
     save_dir = model.save(tmp_path / "rs_jepa_ckpt")
     loaded = RsJepaWorldModel.load(save_dir)

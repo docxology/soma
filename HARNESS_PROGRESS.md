@@ -1,4 +1,8 @@
-# Polyamour repair distillation
+# Polyamour repair distillation (historical report, 2026-12-14)
+
+> **Historical report.** This records the 2026-12-14 Polyamour repair-distillation run and its
+> gate results (including the "496 tests" count from that dated run). It is not current Soma status,
+> and it is not linked as a current specification from the Soma README or ROADMAP.
 
 ## Reproduce the gates
 

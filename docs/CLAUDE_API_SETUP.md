@@ -17,7 +17,7 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 Verify it is visible to the Soma Python environment:
 
 ```zsh
-/Users/xmacbookm5/Projects/soma/soma-sleep/.venv-sleep/bin/python -c \
+python -c \
   'import os; assert os.environ.get("ANTHROPIC_API_KEY"), "missing ANTHROPIC_API_KEY"; print("ANTHROPIC_API_KEY OK")'
 ```
 
@@ -157,7 +157,7 @@ if status.get("processing_status") == "ended":
 ## 5. Run the Test Suite
 
 ```zsh
-PYTHONPATH=/Users/xmacbookm5/Projects/soma/macq-src/packages/soma-contract:/Users/xmacbookm5/Projects/soma/macq-src/packages/soma-harness \
-  /Users/xmacbookm5/Projects/soma/soma-sleep/.venv-sleep/bin/python -m pytest -v \
-  /Users/xmacbookm5/Projects/soma/macq-src/packages/soma-harness/tests/test_anthropic_bridge.py
+PYTHONPATH=packages/soma-contract:packages/soma-harness \
+  python -m pytest -v \
+  packages/soma-harness/tests/test_anthropic_bridge.py
 ```

@@ -268,3 +268,64 @@ def test_clean_keeps_dirty_worktree_without_force(env):
     subprocess.run([sys.executable, MACQ, "run", "--once"], env=e, capture_output=True,
                    text=True, timeout=60, check=True)
     assert not wt.exists()
+
+
+def test_results_path_validation(env):
+    for bad in (".", ".git/hooks", "../escape", "/tmp/x", "docs/.git/config", ".github/x"):
+        path = job(env, "badresult", "true\n", results=bad)
+        r = macq(env, "add", path, check=False)
+        assert r.returncode != 0 and "results" in (r.stdout + r.stderr), (bad, r.stdout, r.stderr)
+
+
+def test_macq_log_is_local_unless_opted_in(env):
+    jid = macq(env, "add", job(env, "quiet", 'echo secret-token; echo ok > "$MACQ_OUT/r.txt"\n')).stdout.strip()
+    macq(env, "run", "--once")
+    assert state(env, jid)["status"] == "done"
+    assert remote_file(env, "docs/macq/quiet/r.txt") == "ok"
+    r = subprocess.run(["git", "--git-dir", str(env["remote"]), "cat-file", "-e",
+                        "pr-branch:docs/macq/quiet/macq.log"], capture_output=True, text=True)
+    assert r.returncode != 0, "macq.log was pushed without push_log=1"
+    jid2 = macq(env, "add", job(env, "loud", 'echo loud-marker; echo ok > "$MACQ_OUT/r.txt"\n',
+                               push_log="1")).stdout.strip()
+    macq(env, "run", "--once")
+    assert state(env, jid2)["status"] == "done"
+    assert "loud-marker" in remote_file(env, "docs/macq/loud/macq.log")
+
+
+def _load_macq():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("macq_under_test", MACQ)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_clean_roots_rejects_unsafe_tmpdir_and_clean_roots(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    macq_home = home / ".macq"
+    macq_home.mkdir()
+    safe = tmp_path / "safe-scratch"
+    safe.mkdir()
+    repo = tmp_path / "checkout"
+    (repo / ".git").mkdir(parents=True)
+    (macq_home / "clean-roots").write_text("%s\n%s\n" % (tmp_path, safe))
+    monkeypatch.setenv("HOME", str(home))
+
+    monkeypatch.setenv("TMPDIR", str(home))
+    mod = _load_macq()
+    mod.HOME = str(macq_home)
+    roots = mod.clean_roots()
+    assert str(home.resolve()) not in roots
+    assert str(tmp_path.resolve()) not in roots
+    assert str(safe.resolve()) in roots
+
+    monkeypatch.setenv("TMPDIR", "/")
+    mod = _load_macq()
+    mod.HOME = str(macq_home)
+    assert "/" not in mod.clean_roots()
+
+    monkeypatch.setenv("TMPDIR", str(repo))
+    mod = _load_macq()
+    mod.HOME = str(macq_home)
+    assert str(repo.resolve()) not in mod.clean_roots()

@@ -39,7 +39,8 @@ def main():
         out = work / "merges" / name
         if not (out / "adapters.safetensors").is_file():
             subprocess.run([sys.executable, str(HERE.parent / "craft_merge.py"), *srcs, "--method", a.method,
-                            "--rank", str(a.rank), "--weights", ",".join([lam] * len(srcs)), "--out", str(out),
+                            "--rank", str(a.rank), "--weights", ",".join([lam] * len(srcs)),
+                            "--base", a.base, "--out", str(out),
                             *shlex.split(a.extra)], check=True, stdout=subprocess.DEVNULL)
         if name not in have:
             todo.append(f"{name}={out}")

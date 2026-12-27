@@ -15,8 +15,8 @@ automatically to [xirtus.com](https://xirtus.com) and
    new post; it appears as soon as it is pushed to `main`.
 3. Optional: `tools/press/build_press.py` (stdlib-only Python) builds a
    standalone press site — index, one page per post, `feed.json`, `rss.xml`.
-   Adding `.github/workflows/press.yml` auto-deploys it to GitHub Pages at
-   <https://xirtus.github.io/soma/> on every press push.
+   `.github/workflows/press.yml` builds and deploys it to GitHub Pages at
+   <https://xirtus.github.io/soma/> on every press or builder push.
 4. The `audiences` frontmatter field decides which site shows a post.
    xirtus.com is the online personhood (full technical reports);
    andreas.me is Andreas the person (shorter, personal announcements).
