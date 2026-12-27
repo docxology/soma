@@ -2,7 +2,7 @@
 
 - Result: **ok**
 - Job: `20261205-210940-dwq-speed`, attempt 1
-- Machine: xmacbookm5.local (Darwin, arm64)
+- Machine: workstation.local (Darwin, arm64)
 - Started 2026-12-05T23:11:19-06:00, took 29.2 min
 - Free memory at start: 8.60 GiB; lowest during run: 1.88 GiB
 - Peak RSS of the job's processes: 3.15 GiB

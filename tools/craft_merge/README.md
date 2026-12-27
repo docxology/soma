@@ -3,9 +3,11 @@
 `craft_merge.py` merges several LoRA crafts trained on the same base into one craft (one adapter,
 one rank budget, no routing). It reads and writes mlx-lm adapter directories, or craft directories
 with `adapters/` inside, and refuses crafts whose `craft.toml` names different bases. Bare adapter
-directories (no `craft.toml`) carry no base hash, so they require `--base <hash/identity>`; if the
-inputs are crafts, `--base` is optional and must agree with their `craft.toml` base hash. It needs
-only numpy and safetensors, so it runs the same on a Mac, in the cloud or inside a hub.
+directories (no `craft.toml`) carry no base table: they require `--base <hash/identity>` unless
+`adapter_config.json` records a consistent `base_hash`/`base`, and conflicting adapter bases or
+model identities are refused; if the inputs are crafts, `--base` is optional and must agree with
+their `craft.toml` base hash. It needs only numpy and safetensors, so it runs the same on a Mac, in
+the cloud or inside a hub.
 
 ```
 python tools/craft_merge/craft_merge.py --method ta --rank 16 --weights 0.33,0.33,0.33,0.33 \
@@ -21,11 +23,12 @@ python tools/craft_merge/craft_merge.py --method ta --rank 16 --weights 0.33,0.3
 | `dare` | DARE (Yu et al. 2024): drop with prob 1 - `--density`, rescale, weighted sum, truncate |
 | `nu-ta`, `nu-ties`, `nu-dare` | Net Utility rank allocation (arXiv 2609.22237, checked real): SVD every weighted source update from its factors, score each singular direction by its own-task benefit minus its overlap with other sources' row spaces, keep the best `--rank` x modules directions over all modules and sources, then merge the kept parts with TA / TIES / DARE. `--weights` scale the source updates inside the utility score, and merge applies them once to the selected factors (never twice). `--alpha 1` is the paper's Gram geometry, `--alpha 0` its row-space heuristic; default picks by the heterogeneity rule from the paper. λ defaults to the paper's median ratio. |
 
-Output: mlx-lm adapters with `scale` 1.0 (scales folded into the factors), every module zero-padded
-to the largest kept rank, and `merge.json` with the real per-module ranks and the method's details.
-mlx-lm's `adapter_config.json` has one `rank` for every module, so lower-rank modules are padded
-with zero columns; `merge.json` records `ranks`, `padded_rank`, `mean_rank`, `unpadded_elements`,
-`padded_elements`, `padding_pct`, and `base` so the exact padding cost is visible.
+Output: mlx-lm adapters with `scale` 1.0 (scales folded into the factors) and each module stored at
+its own kept rank with no zero padding; `merge.json` records the exact per-module `ranks`,
+`max_rank`, `mean_rank`, `unpadded_elements`, `padded_elements` (equal), `padding_pct` (0.0),
+`padded_rank` (the max-rank value kept for backward compatibility) and `base`. `adapter_config.json`
+still has one `rank` field set to the maximum rank for metadata compatibility; readers that use the
+tensor shapes (Fnords, `craft_merge`) apply each module's exact rank. Zero-rank modules are omitted.
 Packaging the result as a craft (craft.toml, receipts) is the harness's job, as for any craft.
 
 Tests: `python -m pytest tools/craft_merge/tests` (CI: `.github/workflows/craft-merge.yml`).
@@ -163,4 +166,4 @@ safetensors. All numbers are in `study/results/` (scores per task, merge details
 
 - Real crafts from `soma sleep` or Fnords on a Mac model, and a hub receipt for a merged craft.
 - More distinct slices (harvested SexOS tasks have no leak-free training data yet).
-- Joint scoring of duplicate directions in Net Utility; per-source weights.
+- Joint scoring of duplicate directions in Net Utility.

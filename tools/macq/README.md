@@ -36,13 +36,14 @@ A job is a bash script with `# macq:` header lines (see `examples/`):
 | `swap_storm_gib` | 4 | kill if swap use grows by this much during the run |
 | `thread` | | who is waiting for it (goes into the summary) |
 | `scratch` | | a folder or file to delete once results are pushed; repeat the line for more |
-| `push_log` | 0 | set `1` to also commit `macq.log` (the last 2 MB of job output) to the results branch; the local copy is always kept in `$MACQ_OUT` |
+| `push_log` | 0 | set `1` to also commit a redacted `macq.log` (last 2 MB of job output, local file paths and obvious tokens/secrets removed) to the results branch; the local raw copy stays in `$MACQ_OUT` |
 
 The job runs with `cwd=repo` and `$MACQ_OUT` pointing at an empty folder.
 Whatever it writes there is committed to `<branch>:<results>/` together with
 `MACQ_RUN.md` (result, duration, free memory, peak RSS, swap growth). The last
 2 MB of output is kept locally as `$MACQ_OUT/macq.log`; it is committed to the
-branch only when the job sets `# macq: push_log=1`, because raw logs can contain
+branch only when the job sets `# macq: push_log=1`, and the pushed copy has
+local file paths and obvious credentials redacted, because raw logs can contain
 local paths and environment output. Failed runs are pushed too, marked FAILED,
 so the waiting thread learns what happened. Only the results folder is
 committed; macq uses a throwaway worktree and never touches your checkout.
@@ -63,10 +64,13 @@ these may be deleted: paths strictly inside `~/Projects/soma/fnords-runs`,
 `~/.cache/huggingface/hub`, `~/.macq/out`, `~/.macq/wt`, `$TMPDIR`, `/tmp` or
 `/var/folders`, plus roots listed one per line in `~/.macq/clean-roots`, and
 linked git worktrees under the home folder (a worktree with uncommitted changes
-needs `--force`). `$TMPDIR` and `clean-roots` entries are ignored when they are
-`/`, `$HOME` or an ancestor of `$HOME`, a protected root, or a repository
-checkout; the filesystem root, the home folder, main checkouts and the roots
-themselves are always refused. `macq status` shows how much each job freed.
+needs `--force`). `$TMPDIR` is trusted only when it is strictly inside a standard
+system temp folder (`/tmp`, `/private/tmp`, `/var/folders`); `$TMPDIR` and
+`clean-roots` entries are ignored when they are `/`, `$HOME` or an ancestor of
+`$HOME`, a system directory, an ancestor of a protected root, the working tree
+or a repository checkout; the filesystem root, the home folder, main checkouts
+and the roots themselves are always refused. `macq status` shows how much each
+job freed.
 
 ## Commands
 

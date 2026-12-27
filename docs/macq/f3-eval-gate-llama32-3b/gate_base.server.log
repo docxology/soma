@@ -1,4 +1,4 @@
-/Users/xmacbookm5/Projects/soma/soma-repo/.venv-fnords/lib/python3.13/site-packages/mlx_lm/server.py:1894: UserWarning: mlx_lm.server is not recommended for production as it only implements basic security checks.
+~/Projects/soma/soma-repo/.venv-fnords/lib/python3.13/site-packages/mlx_lm/server.py:1894: UserWarning: mlx_lm.server is not recommended for production as it only implements basic security checks.
   warnings.warn(
 2026-12-05 22:04:29,807 - INFO - Starting httpd at 127.0.0.1 on port 8089...
 127.0.0.1 - - [05/Dec/2026 22:04:30] "GET /v1/models HTTP/1.1" 200 -

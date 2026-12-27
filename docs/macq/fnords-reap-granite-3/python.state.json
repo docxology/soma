@@ -6,7 +6,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-granite-3/py/stages/teacher_dump/targets",
+        "targets": "~/Projects/soma/fnords-runs/reap-granite-3/py/stages/teacher_dump/targets",
         "mode": "whole",
         "fingerprint": "5e779de876a7d5f0",
         "top_k": 64,
@@ -16,7 +16,7 @@
           "test": 8,
           "train": 64
         },
-        "teacher": "/Users/xmacbookm5/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx"
+        "teacher": "~/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx"
       },
       "seconds": 27.95,
       "peak_memory_gb": 3.23,
@@ -59,7 +59,7 @@
         "experts_after": 24,
         "moe_layers": 24,
         "experts_never_routed": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-granite-3/py/stages/reap/model"
+        "model": "~/Projects/soma/fnords-runs/reap-granite-3/py/stages/reap/model"
       },
       "seconds": 13.84,
       "peak_memory_gb": 3.0,
@@ -105,7 +105,7 @@
           "8": 25
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-granite-3/py/stages/q4/model"
+        "model": "~/Projects/soma/fnords-runs/reap-granite-3/py/stages/q4/model"
       },
       "seconds": 1.59,
       "peak_memory_gb": 1.43,
@@ -149,7 +149,7 @@
         "experts_after": 24,
         "moe_layers": 24,
         "experts_never_routed": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-granite-3/py/stages/reap_q4/model"
+        "model": "~/Projects/soma/fnords-runs/reap-granite-3/py/stages/reap_q4/model"
       },
       "seconds": 12.43,
       "peak_memory_gb": 1.11,

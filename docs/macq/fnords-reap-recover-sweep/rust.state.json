@@ -13,7 +13,7 @@
         "improved": true,
         "kl_after": 0.29035825134396337,
         "kl_before": 0.41665654906128147,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq24_a/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq24_a/model",
         "peak_memory_gb": 2.071373092,
         "ppl_after": 12.582524615873881,
         "ppl_before": 13.099084640900946,
@@ -34,7 +34,7 @@
         "improved": false,
         "kl_after": 0.3779817848914958,
         "kl_before": 0.29035825134396337,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq24_a2/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq24_a2/model",
         "peak_memory_gb": 2.07120976,
         "ppl_after": 14.336212211915294,
         "ppl_before": 12.582524615873881,
@@ -55,7 +55,7 @@
         "improved": false,
         "kl_after": 1.0342029463980251,
         "kl_before": 0.41665654906128147,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq24_b/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq24_b/model",
         "peak_memory_gb": 2.07132444,
         "ppl_after": 80.48481588835017,
         "ppl_before": 13.099084640900946,
@@ -76,7 +76,7 @@
         "improved": true,
         "kl_after": 0.19842542025881324,
         "kl_before": 0.261147698314875,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq28_a/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq28_a/model",
         "peak_memory_gb": 2.239741392,
         "ppl_after": 10.228085256032257,
         "ppl_before": 10.949501397932819,
@@ -97,7 +97,7 @@
         "improved": false,
         "kl_after": 0.215203757477722,
         "kl_before": 0.19842542025881324,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq28_a2/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq28_a2/model",
         "peak_memory_gb": 2.250946372,
         "ppl_after": 10.408188112690354,
         "ppl_before": 10.228085256032257,
@@ -118,7 +118,7 @@
         "improved": false,
         "kl_after": 1.0309923855072736,
         "kl_before": 0.261147698314875,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq28_b/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq28_b/model",
         "peak_memory_gb": 2.239708624,
         "ppl_after": 73.91181443971135,
         "ppl_before": 10.949501397932819,
@@ -142,7 +142,7 @@
         "improved": false,
         "kl_after": 0.1729311639846408,
         "kl_before": 0.12592103700117216,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq_q4/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/dwq_q4/model",
         "train_loss_first": 0.08115963637828827,
         "train_loss_last": 0.11738046258687973
       },
@@ -337,7 +337,7 @@
       "digest": "c68f3ed72a6c13ad",
       "model": "dwq24_a2",
       "result": {
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/lora24/adapter",
+        "adapter": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/lora24/adapter",
         "failures": [],
         "metrics": {
           "bits_per_weight": 4.7832,
@@ -359,7 +359,7 @@
       "digest": "ad6d75ff675b6a07",
       "model": "dwq28_a2",
       "result": {
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/lora28/adapter",
+        "adapter": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/lora28/adapter",
         "failures": [],
         "metrics": {
           "bits_per_weight": 4.7474,
@@ -459,7 +459,7 @@
       "digest": "c22706271294cc0f",
       "model": "dwq24_a2",
       "result": {
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/lora24/adapter",
+        "adapter": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/lora24/adapter",
         "backend": "rust-mlx",
         "improved": true,
         "kl_after": 0.2527464498784203,
@@ -477,7 +477,7 @@
       "digest": "67eb42a2e788ebfb",
       "model": "dwq28_a2",
       "result": {
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/lora28/adapter",
+        "adapter": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/lora28/adapter",
         "backend": "rust-mlx",
         "improved": true,
         "kl_after": 0.17977557385404022,
@@ -504,7 +504,7 @@
           "4": 168,
           "8": 25
         },
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/q4/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/q4/model",
         "requantized_layers": 0
       },
       "seconds": 1.37,
@@ -522,7 +522,7 @@
         "experts_after": 24,
         "experts_before": 32,
         "experts_never_routed": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/reap24/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/reap24/model",
         "moe_layers": 24
       },
       "seconds": 13.2,
@@ -540,7 +540,7 @@
         "experts_after": 28,
         "experts_before": 32,
         "experts_never_routed": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/reap28/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/reap28/model",
         "moe_layers": 24
       },
       "seconds": 11.63,
@@ -563,8 +563,8 @@
         "dtype": "float16",
         "fingerprint": "9e11a0c6629d0872",
         "mode": "whole",
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/teacher_dump/targets",
-        "teacher": "/Users/xmacbookm5/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx",
+        "targets": "~/Projects/soma/fnords-runs/reap-recover-sweep/rs/stages/teacher_dump/targets",
+        "teacher": "~/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx",
         "top_k": 64
       },
       "seconds": 45.2,

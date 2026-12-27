@@ -6,7 +6,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/teacher_dump/targets",
+        "targets": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/teacher_dump/targets",
         "fingerprint": "5725ed41206d5ed3",
         "top_k": 256,
         "dtype": "float16",
@@ -53,7 +53,7 @@
           "4": 197
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u4/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u4/model"
       },
       "seconds": 2.15,
       "peak_memory_gb": 0.79
@@ -90,7 +90,7 @@
         "kl_before": 0.21167079819739645,
         "kl_after": 0.13443308859704864,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u4_dwq/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u4_dwq/model"
       },
       "seconds": 89.99,
       "peak_memory_gb": 2.84
@@ -124,7 +124,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "plan": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/plan_45/bit_plan.json",
+        "plan": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/plan_45/bit_plan.json",
         "layers": 197,
         "high_bit_layers": 141,
         "low_bit_layers": 56,
@@ -146,7 +146,7 @@
           "5": 141
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p45/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p45/model"
       },
       "seconds": 2.44,
       "peak_memory_gb": 0.9
@@ -183,7 +183,7 @@
         "kl_before": 0.30009957896920786,
         "kl_after": 0.1844419382555456,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p45_dwq/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p45_dwq/model"
       },
       "seconds": 90.89,
       "peak_memory_gb": 2.84
@@ -217,7 +217,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "plan": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/plan_40/bit_plan.json",
+        "plan": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/plan_40/bit_plan.json",
         "layers": 197,
         "high_bit_layers": 140,
         "low_bit_layers": 57,
@@ -239,7 +239,7 @@
           "4": 140
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40/model"
       },
       "seconds": 2.17,
       "peak_memory_gb": 0.86
@@ -253,7 +253,7 @@
         "kl_before": 0.42185867125921883,
         "kl_after": 0.2717504715931971,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40_dwq/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40_dwq/model"
       },
       "seconds": 90.17,
       "peak_memory_gb": 2.81
@@ -292,7 +292,7 @@
         "kl_before": 0.2717504715931971,
         "kl_after": 0.22565560213624963,
         "improved": true,
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40_lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40_lora/adapter"
       },
       "seconds": 75.55,
       "peak_memory_gb": 4.02
@@ -315,7 +315,7 @@
         },
         "passed": true,
         "failures": [],
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40_lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40_lora/adapter"
       },
       "seconds": 5.24,
       "peak_memory_gb": 2.39
@@ -331,7 +331,7 @@
           "3": 197
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u3/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u3/model"
       },
       "seconds": 2.02,
       "peak_memory_gb": 0.83
@@ -345,7 +345,7 @@
         "kl_before": 1.0782301267487162,
         "kl_after": 0.6346670656788106,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u3_dwq/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u3_dwq/model"
       },
       "seconds": 89.29,
       "peak_memory_gb": 2.78
@@ -384,7 +384,7 @@
           "3": 197
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u3g32/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u3g32/model"
       },
       "seconds": 2.03,
       "peak_memory_gb": 0.86
@@ -398,7 +398,7 @@
         "kl_before": 0.768111819312686,
         "kl_after": 0.4625349658624718,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u3g32_dwq/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u3g32_dwq/model"
       },
       "seconds": 92.6,
       "peak_memory_gb": 3.02
@@ -432,7 +432,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "plan": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/plan_45e/bit_plan.json",
+        "plan": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/plan_45e/bit_plan.json",
         "layers": 196,
         "high_bit_layers": 113,
         "low_bit_layers": 83,
@@ -455,7 +455,7 @@
           "5": 113
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p45e/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p45e/model"
       },
       "seconds": 1.75,
       "peak_memory_gb": 0.93
@@ -469,7 +469,7 @@
         "kl_before": 0.30727721034139316,
         "kl_after": 0.19727764598740638,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p45e_dwq/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p45e_dwq/model"
       },
       "seconds": 90.69,
       "peak_memory_gb": 2.84
@@ -503,7 +503,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "plan": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/plan_40e/bit_plan.json",
+        "plan": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/plan_40e/bit_plan.json",
         "layers": 196,
         "high_bit_layers": 109,
         "low_bit_layers": 87,
@@ -525,7 +525,7 @@
           "4": 110
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40e/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40e/model"
       },
       "seconds": 1.9,
       "peak_memory_gb": 0.86
@@ -539,7 +539,7 @@
         "kl_before": 0.4126341623638638,
         "kl_after": 0.27171641479045044,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40e_dwq/model"
+        "model": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40e_dwq/model"
       },
       "seconds": 90.28,
       "peak_memory_gb": 2.82
@@ -578,7 +578,7 @@
         "kl_before": 0.27171641479045044,
         "kl_after": 0.23237598285445488,
         "improved": true,
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40e_lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40e_lora/adapter"
       },
       "seconds": 62.22,
       "peak_memory_gb": 3.0
@@ -601,7 +601,7 @@
         },
         "passed": true,
         "failures": [],
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40e_lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/p40e_lora/adapter"
       },
       "seconds": 4.33,
       "peak_memory_gb": 2.04
@@ -617,7 +617,7 @@
         "kl_before": 0.13443308859704864,
         "kl_after": 0.11102210483521083,
         "improved": true,
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u4_lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u4_lora/adapter"
       },
       "seconds": 98.28,
       "peak_memory_gb": 4.89
@@ -640,7 +640,7 @@
         },
         "passed": true,
         "failures": [],
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u4_lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/compare-qwen3-0.6b/stages/u4_lora/adapter"
       },
       "seconds": 6.43,
       "peak_memory_gb": 2.47

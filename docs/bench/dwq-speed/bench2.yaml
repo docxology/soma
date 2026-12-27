@@ -2,7 +2,7 @@ name: bench2-dwq
 base: Qwen/Qwen3-0.6B
 workdir: runs/bench2-py
 seed: 123
-data: {path: /Users/xmacbookm5/Projects/soma/soma-dwq-rs/runs/calib-big.jsonl, num_samples: 512, num_valid: 32, num_test: 64, max_seq_length: 257, batch_size: 4}
+data: {path: ~/Projects/soma/soma-dwq-rs/runs/calib-big.jsonl, num_samples: 512, num_valid: 32, num_test: 64, max_seq_length: 257, batch_size: 4}
 stages:
   - {stage: teacher_dump, top_k: 256}
   - {stage: validate_gate, id: gate_base}

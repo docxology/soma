@@ -125,7 +125,7 @@
    Compiling idna_adapter v1.2.2
    Compiling scopeguard v1.2.0
    Compiling anstyle v1.0.15
-   Compiling mlx-sys v0.7.0 (/Users/xmacbookm5/Projects/soma/f5-memory-src/crates/third_party/mlx-sys)
+   Compiling mlx-sys v0.7.0 (~/Projects/soma/f5-memory-src/crates/third_party/mlx-sys)
    Compiling colorchoice v1.0.6
    Compiling signature v2.2.0
    Compiling percent-encoding v2.3.2
@@ -196,9 +196,9 @@
    Compiling serde_yaml v0.9.34+deprecated
    Compiling ureq v2.12.1
    Compiling toml v0.8.23
-   Compiling soma-core v0.1.0 (/Users/xmacbookm5/Projects/soma/f5-memory-src/crates/soma-core)
+   Compiling soma-core v0.1.0 (~/Projects/soma/f5-memory-src/crates/soma-core)
    Compiling safetensors v0.4.5
    Compiling memmap2 v0.9.12
    Compiling mlx-rs v0.34.0
-   Compiling fnords-rs v0.1.0 (/Users/xmacbookm5/Projects/soma/f5-memory-src/crates/fnords-rs)
+   Compiling fnords-rs v0.1.0 (~/Projects/soma/f5-memory-src/crates/fnords-rs)
     Finished `release` profile [optimized] target(s) in 16m 10s

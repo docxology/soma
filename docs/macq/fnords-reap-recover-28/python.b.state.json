@@ -6,7 +6,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/teacher_dump/targets",
+        "targets": "~/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/teacher_dump/targets",
         "mode": "whole",
         "fingerprint": "b978b57f7a26a80a",
         "top_k": 64,
@@ -16,7 +16,7 @@
           "test": 8,
           "train": 128
         },
-        "teacher": "/Users/xmacbookm5/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx"
+        "teacher": "~/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx"
       },
       "seconds": 53.4,
       "peak_memory_gb": 3.23,
@@ -61,7 +61,7 @@
           "8": 25
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/q4/model"
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/q4/model"
       },
       "seconds": 1.62,
       "peak_memory_gb": 1.43,
@@ -105,7 +105,7 @@
         "experts_after": 24,
         "moe_layers": 24,
         "experts_never_routed": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/reap/model"
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/reap/model"
       },
       "seconds": 13.02,
       "peak_memory_gb": 1.09,
@@ -148,7 +148,7 @@
         "kl_before": 0.4039891712376287,
         "kl_after": 0.2715319060383077,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/dwq_hi/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/dwq_hi/model",
         "train_loss_first": 0.16942156851291656,
         "train_loss_last": 0.125380277633667
       },
@@ -193,7 +193,7 @@
         "kl_before": 0.4039891712376287,
         "kl_after": 0.31742295868385956,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/dwq_hi2/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/dwq_hi2/model",
         "train_loss_first": 0.16942156851291656,
         "train_loss_last": 0.14054559171199799
       },
@@ -238,7 +238,7 @@
         "kl_before": 0.4039891712376287,
         "kl_after": 0.17794084444924638,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/dwq_lo/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/b/py/stages/dwq_lo/model",
         "train_loss_first": 0.16942156851291656,
         "train_loss_last": 0.08433626592159271
       },

@@ -13,7 +13,7 @@
         "improved": true,
         "kl_after": 0.11784401516322254,
         "kl_before": 0.261147698314875,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/dwq_lo/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/dwq_lo/model",
         "peak_memory_gb": 2.23961082,
         "ppl_after": 9.08049402580863,
         "ppl_before": 10.949501397932819,
@@ -77,7 +77,7 @@
       "digest": "441347d9405015e7",
       "model": "dwq_lo",
       "result": {
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/lora/adapter",
+        "adapter": "~/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/lora/adapter",
         "failures": [],
         "metrics": {
           "bits_per_weight": 4.7474,
@@ -151,7 +151,7 @@
       "digest": "423121f818198fc1",
       "model": "dwq_lo",
       "result": {
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/lora/adapter",
+        "adapter": "~/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/lora/adapter",
         "backend": "rust-mlx",
         "improved": true,
         "kl_after": 0.10962393323890306,
@@ -178,7 +178,7 @@
           "4": 168,
           "8": 25
         },
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/q4/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/q4/model",
         "requantized_layers": 0
       },
       "seconds": 1.36,
@@ -196,7 +196,7 @@
         "experts_after": 28,
         "experts_before": 32,
         "experts_never_routed": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/reap/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/reap/model",
         "moe_layers": 24
       },
       "seconds": 10.92,
@@ -219,8 +219,8 @@
         "dtype": "float16",
         "fingerprint": "9e11a0c6629d0872",
         "mode": "whole",
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/teacher_dump/targets",
-        "teacher": "/Users/xmacbookm5/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx",
+        "targets": "~/Projects/soma/fnords-runs/reap-recover-28/a/rs/stages/teacher_dump/targets",
+        "teacher": "~/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx",
         "top_k": 64
       },
       "seconds": 50.74,

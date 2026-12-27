@@ -6,7 +6,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/release-qwen3-1.7b/stages/teacher_dump/targets",
+        "targets": "~/Projects/soma/fnords-runs/release-qwen3-1.7b/stages/teacher_dump/targets",
         "mode": "whole",
         "fingerprint": "1ce6432739414829",
         "top_k": 256,
@@ -60,7 +60,7 @@
           "4": 197
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/release-qwen3-1.7b/stages/u4/model"
+        "model": "~/Projects/soma/fnords-runs/release-qwen3-1.7b/stages/u4/model"
       },
       "seconds": 2.78,
       "peak_memory_gb": 1.97,
@@ -103,7 +103,7 @@
         "kl_before": 0.18555363360221672,
         "kl_after": 0.13774741791749068,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/release-qwen3-1.7b/stages/u4_dwq/model",
+        "model": "~/Projects/soma/fnords-runs/release-qwen3-1.7b/stages/u4_dwq/model",
         "train_loss_first": 0.215027317404747,
         "train_loss_last": 0.07724122703075409
       },
@@ -150,7 +150,7 @@
         "kl_before": 0.13774741791749068,
         "kl_after": 0.1214399967352992,
         "improved": true,
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/release-qwen3-1.7b/stages/u4_lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/release-qwen3-1.7b/stages/u4_lora/adapter"
       },
       "seconds": 185.52,
       "peak_memory_gb": 2.11,
@@ -176,7 +176,7 @@
         },
         "passed": true,
         "failures": [],
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/release-qwen3-1.7b/stages/u4_lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/release-qwen3-1.7b/stages/u4_lora/adapter"
       },
       "seconds": 8.49,
       "peak_memory_gb": 2.1,
@@ -190,7 +190,7 @@
       "model": "u4_dwq",
       "status": "done",
       "result": {
-        "craft": "/Users/xmacbookm5/Projects/soma/fnords-runs/release-qwen3-1.7b/qwen3-1.7b-recover.craft",
+        "craft": "~/Projects/soma/fnords-runs/release-qwen3-1.7b/qwen3-1.7b-recover.craft",
         "craft_hash": "blake3:1d00cc6b51a89de26503296631462386e6a14e765310208569b94087e58f3242",
         "base": {
           "model_id": "local/release-qwen3-1.7b-u4_dwq",

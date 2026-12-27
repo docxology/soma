@@ -15,7 +15,7 @@
    Compiling getrandom v0.2.17
    Compiling untrusted v0.9.0
    Compiling rustc_version v0.4.1
-   Compiling mlx-sys v0.7.0 (/Users/xmacbookm5/Projects/soma/soma-dwq-rs/crates/third_party/mlx-sys)
+   Compiling mlx-sys v0.7.0 (~/Projects/soma/soma-dwq-rs/crates/third_party/mlx-sys)
    Compiling rustls v0.23.48
    Compiling percent-encoding v2.3.2
    Compiling signature v2.2.0
@@ -30,7 +30,7 @@
    Compiling webpki-roots v0.26.11
    Compiling base64 v0.22.1
    Compiling ed25519-dalek v2.2.0
-   Compiling soma-core v0.1.0 (/Users/xmacbookm5/Projects/soma/soma-dwq-rs/crates/soma-core)
+   Compiling soma-core v0.1.0 (~/Projects/soma/soma-dwq-rs/crates/soma-core)
    Compiling synstructure v0.14.0
    Compiling darling_core v0.24.1
    Compiling zerofrom-derive v0.1.8
@@ -77,7 +77,7 @@
    Compiling minijinja-contrib v2.24.0
    Compiling ureq v2.12.1
    Compiling mlx-rs v0.34.0
-   Compiling fnords-rs v0.1.0 (/Users/xmacbookm5/Projects/soma/soma-dwq-rs/crates/fnords-rs)
+   Compiling fnords-rs v0.1.0 (~/Projects/soma/soma-dwq-rs/crates/fnords-rs)
 warning: variable does not need to be mutable
    --> crates/fnords-rs/examples/mlx_dwq.rs:121:13
     |

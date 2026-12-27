@@ -1,5 +1,5 @@
 # fnords quantization parity on Qwen3-0.6B (06a3953, Sat Dec  5 15:45:44 CST 2026)
-model: /Users/xmacbookm5/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca/
+model: ~/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca/
 build: 943s
 
 ## quantize_mixed stage a

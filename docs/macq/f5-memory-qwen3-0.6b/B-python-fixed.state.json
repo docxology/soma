@@ -6,7 +6,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/f5-memory/B-python-fixed/stages/teacher_dump/targets",
+        "targets": "~/Projects/soma/fnords-runs/f5-memory/B-python-fixed/stages/teacher_dump/targets",
         "mode": "whole",
         "fingerprint": "efdd524a9f5117c5",
         "top_k": 1024,
@@ -62,7 +62,7 @@
           "8": 1
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/f5-memory/B-python-fixed/stages/quantize_mixed/model"
+        "model": "~/Projects/soma/fnords-runs/f5-memory/B-python-fixed/stages/quantize_mixed/model"
       },
       "seconds": 1.94,
       "peak_memory_gb": 0.91,
@@ -105,7 +105,7 @@
         "kl_before": 0.5254410985619857,
         "kl_after": 0.442659604587834,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/f5-memory/B-python-fixed/stages/recover_dwq/model",
+        "model": "~/Projects/soma/fnords-runs/f5-memory/B-python-fixed/stages/recover_dwq/model",
         "train_loss_first": 0.2541147470474243,
         "train_loss_last": 0.22535429894924164
       },
@@ -152,7 +152,7 @@
         "kl_before": 0.442659604587834,
         "kl_after": 0.34023630675210154,
         "improved": true,
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/f5-memory/B-python-fixed/stages/recover_lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/f5-memory/B-python-fixed/stages/recover_lora/adapter"
       },
       "seconds": 24.59,
       "peak_memory_gb": 1.49,
@@ -178,7 +178,7 @@
         },
         "passed": true,
         "failures": [],
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/f5-memory/B-python-fixed/stages/recover_lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/f5-memory/B-python-fixed/stages/recover_lora/adapter"
       },
       "seconds": 3.36,
       "peak_memory_gb": 1.7,
@@ -192,7 +192,7 @@
       "model": "recover_dwq",
       "status": "done",
       "result": {
-        "craft": "/Users/xmacbookm5/Projects/soma/fnords-runs/f5-memory/B-python-fixed/smoke-qwen3-0.6b-recover.craft",
+        "craft": "~/Projects/soma/fnords-runs/f5-memory/B-python-fixed/smoke-qwen3-0.6b-recover.craft",
         "craft_hash": "blake3:7d322bc6399941e2f042d3ecd0893bd4d71a950df7e4108619c29e2a5027b63f",
         "base": {
           "model_id": "local/smoke-qwen3-0.6b-recover_dwq",

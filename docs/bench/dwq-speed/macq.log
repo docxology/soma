@@ -17,7 +17,7 @@ lora_grad     534.4 ms/step      1916 tok/s  peak 5.12 GB
 lora_step     578.9 ms/step      1769 tok/s  peak 5.16 GB
 dwq tensors 507, lora targets 196
 {
- "out": "/Users/xmacbookm5/Projects/soma/soma-dwq-rs/runs/calib-big.jsonl",
+ "out": "~/Projects/soma/soma-dwq-rs/runs/calib-big.jsonl",
  "rows": 1500,
  "files": 25685,
  "chat_rows": 0,

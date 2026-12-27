@@ -6,7 +6,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-granite/py/stages/teacher_dump/targets",
+        "targets": "~/Projects/soma/fnords-runs/reap-recover-granite/py/stages/teacher_dump/targets",
         "mode": "whole",
         "fingerprint": "9e11a0c6629d0872",
         "top_k": 64,
@@ -16,7 +16,7 @@
           "test": 8,
           "train": 128
         },
-        "teacher": "/Users/xmacbookm5/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx"
+        "teacher": "~/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx"
       },
       "seconds": 46.61,
       "peak_memory_gb": 3.23,
@@ -61,7 +61,7 @@
           "8": 25
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-granite/py/stages/q4/model"
+        "model": "~/Projects/soma/fnords-runs/reap-recover-granite/py/stages/q4/model"
       },
       "seconds": 1.38,
       "peak_memory_gb": 1.36,
@@ -104,7 +104,7 @@
         "kl_before": 0.12592103700117216,
         "kl_after": 0.0596943877025071,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-granite/py/stages/dwq_q4/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-granite/py/stages/dwq_q4/model",
         "train_loss_first": 0.08115963637828827,
         "train_loss_last": 0.03832482174038887
       },
@@ -150,7 +150,7 @@
         "experts_after": 24,
         "moe_layers": 24,
         "experts_never_routed": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-granite/py/stages/reap_q4/model"
+        "model": "~/Projects/soma/fnords-runs/reap-recover-granite/py/stages/reap_q4/model"
       },
       "seconds": 12.13,
       "peak_memory_gb": 1.11,
@@ -193,7 +193,7 @@
         "kl_before": 0.41665656364958087,
         "kl_after": 0.19135767353746658,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-granite/py/stages/dwq_reap/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-granite/py/stages/dwq_reap/model",
         "train_loss_first": 0.25807666778564453,
         "train_loss_last": 0.11773115396499634
       },
@@ -238,7 +238,7 @@
         "kl_before": 0.41665656364958087,
         "kl_after": 0.1600527939284427,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-granite/py/stages/dwq_reap_hi/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-granite/py/stages/dwq_reap_hi/model",
         "train_loss_first": 0.25807666778564453,
         "train_loss_last": 0.09463433921337128
       },
@@ -285,7 +285,7 @@
         "kl_before": 0.1600527939284427,
         "kl_after": 0.1509903408341159,
         "improved": true,
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-granite/py/stages/lora_reap/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/reap-recover-granite/py/stages/lora_reap/adapter"
       },
       "seconds": 148.38,
       "peak_memory_gb": 1.65,
@@ -311,7 +311,7 @@
         },
         "passed": true,
         "failures": [],
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-granite/py/stages/lora_reap/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/reap-recover-granite/py/stages/lora_reap/adapter"
       },
       "seconds": 3.05,
       "peak_memory_gb": 1.5,

@@ -102,7 +102,7 @@
           "4": 168,
           "8": 25
         },
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-granite-3/rs/stages/q4/model",
+        "model": "~/Projects/soma/fnords-runs/reap-granite-3/rs/stages/q4/model",
         "requantized_layers": 0
       },
       "seconds": 1.59,
@@ -116,7 +116,7 @@
         "experts_after": 24,
         "experts_before": 32,
         "experts_never_routed": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-granite-3/rs/stages/reap/model",
+        "model": "~/Projects/soma/fnords-runs/reap-granite-3/rs/stages/reap/model",
         "moe_layers": 24
       },
       "seconds": 14.71,
@@ -130,7 +130,7 @@
         "experts_after": 24,
         "experts_before": 32,
         "experts_never_routed": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-granite-3/rs/stages/reap_q4/model",
+        "model": "~/Projects/soma/fnords-runs/reap-granite-3/rs/stages/reap_q4/model",
         "moe_layers": 24
       },
       "seconds": 12.33,
@@ -153,8 +153,8 @@
         "dtype": "float16",
         "fingerprint": "5e779de876a7d5f0",
         "mode": "whole",
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-granite-3/rs/stages/teacher_dump/targets",
-        "teacher": "/Users/xmacbookm5/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx",
+        "targets": "~/Projects/soma/fnords-runs/reap-granite-3/rs/stages/teacher_dump/targets",
+        "teacher": "~/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx",
         "top_k": 64
       },
       "seconds": 27.95,

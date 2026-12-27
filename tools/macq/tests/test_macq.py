@@ -271,7 +271,7 @@ def test_clean_keeps_dirty_worktree_without_force(env):
 
 
 def test_results_path_validation(env):
-    for bad in (".", ".git/hooks", "../escape", "/tmp/x", "docs/.git/config", ".github/x"):
+    for bad in (".", "./", ".git", ".git/hooks", "../escape", "/tmp/x", "docs/.git/config", ".github/x"):
         path = job(env, "badresult", "true\n", results=bad)
         r = macq(env, "add", path, check=False)
         assert r.returncode != 0 and "results" in (r.stdout + r.stderr), (bad, r.stdout, r.stderr)
@@ -285,18 +285,25 @@ def test_macq_log_is_local_unless_opted_in(env):
     r = subprocess.run(["git", "--git-dir", str(env["remote"]), "cat-file", "-e",
                         "pr-branch:docs/macq/quiet/macq.log"], capture_output=True, text=True)
     assert r.returncode != 0, "macq.log was pushed without push_log=1"
-    jid2 = macq(env, "add", job(env, "loud", 'echo loud-marker; echo ok > "$MACQ_OUT/r.txt"\n',
+    jid2 = macq(env, "add", job(env, "loud",
+                               'echo "loud-marker sk-abcdefghijklmnop"; echo "home=$HOME"; '
+                               'echo ok > "$MACQ_OUT/r.txt"\n',
                                push_log="1")).stdout.strip()
     macq(env, "run", "--once")
     assert state(env, jid2)["status"] == "done"
-    assert "loud-marker" in remote_file(env, "docs/macq/loud/macq.log")
+    pushed = remote_file(env, "docs/macq/loud/macq.log")
+    assert "loud-marker" in pushed
+    assert "sk-abcdefghijklmnop" not in pushed and "<redacted>" in pushed
+    assert os.path.expanduser("~") not in pushed
 
 
 def _load_macq():
+    import importlib.machinery
     import importlib.util
-    spec = importlib.util.spec_from_file_location("macq_under_test", MACQ)
+    loader = importlib.machinery.SourceFileLoader("macq_under_test", MACQ)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    loader.exec_module(mod)
     return mod
 
 
@@ -309,7 +316,9 @@ def test_clean_roots_rejects_unsafe_tmpdir_and_clean_roots(tmp_path, monkeypatch
     safe.mkdir()
     repo = tmp_path / "checkout"
     (repo / ".git").mkdir(parents=True)
-    (macq_home / "clean-roots").write_text("%s\n%s\n" % (tmp_path, safe))
+    nested = tmp_path / "nested"
+    (nested / "a" / "b" / "repo" / ".git").mkdir(parents=True)
+    (macq_home / "clean-roots").write_text("%s\n%s\n%s\n" % (tmp_path, safe, nested))
     monkeypatch.setenv("HOME", str(home))
 
     monkeypatch.setenv("TMPDIR", str(home))
@@ -318,14 +327,33 @@ def test_clean_roots_rejects_unsafe_tmpdir_and_clean_roots(tmp_path, monkeypatch
     roots = mod.clean_roots()
     assert str(home.resolve()) not in roots
     assert str(tmp_path.resolve()) not in roots
+    assert str(nested.resolve()) not in roots
     assert str(safe.resolve()) in roots
 
-    monkeypatch.setenv("TMPDIR", "/")
-    mod = _load_macq()
-    mod.HOME = str(macq_home)
-    assert "/" not in mod.clean_roots()
+    for bad in ("/", str(home.parent), "/etc", "/usr", "/var", str(repo)):
+        monkeypatch.setenv("TMPDIR", bad)
+        mod = _load_macq()
+        mod.HOME = str(macq_home)
+        assert os.path.realpath(bad) not in mod.clean_roots(), bad
 
-    monkeypatch.setenv("TMPDIR", str(repo))
+    # A TMPDIR inside a standard temp root is still honored when it is a safe folder.
+    tmp_scratch = tmp_path / "tmp-scratch"
+    tmp_scratch.mkdir()
+    monkeypatch.setenv("TMPDIR", str(tmp_scratch))
     mod = _load_macq()
     mod.HOME = str(macq_home)
-    assert str(repo.resolve()) not in mod.clean_roots()
+    standard_temp = ("/tmp", "/private/tmp", "/var/folders")
+    if any(str(tmp_scratch.resolve()).startswith(os.path.realpath(r).rstrip("/") + "/") for r in standard_temp):
+        assert str(tmp_scratch.resolve()) in mod.clean_roots()
+
+
+def test_redact_log_strips_home_and_credentials(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mod = _load_macq()
+    raw = ('path=%s/file\n' % tmp_path).encode() + b"ANTHROPIC_API_KEY=sk-ant-1234567890\n"
+    out = mod.redact_log(raw).decode()
+    assert str(tmp_path) not in out and "~/file" in out
+    assert "sk-ant-1234567890" not in out and "<redacted>" in out
+    # Paths elsewhere on disk (e.g. a pytest temp repo) are redacted too.
+    other = mod.redact_log(b"cwd=/tmp/private-repo/subdir\n").decode()
+    assert "/tmp/private-repo" not in other and "<path>" in other

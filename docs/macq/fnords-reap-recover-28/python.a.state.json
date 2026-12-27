@@ -6,7 +6,7 @@
       "model": "base",
       "status": "done",
       "result": {
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/teacher_dump/targets",
+        "targets": "~/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/teacher_dump/targets",
         "mode": "whole",
         "fingerprint": "9e11a0c6629d0872",
         "top_k": 64,
@@ -16,7 +16,7 @@
           "test": 8,
           "train": 128
         },
-        "teacher": "/Users/xmacbookm5/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx"
+        "teacher": "~/Projects/soma/fnords-runs/granite-3.1-1b-a400m-mlx"
       },
       "seconds": 50.74,
       "peak_memory_gb": 3.23,
@@ -61,7 +61,7 @@
           "8": 25
         },
         "requantized_layers": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/q4/model"
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/q4/model"
       },
       "seconds": 1.36,
       "peak_memory_gb": 1.43,
@@ -105,7 +105,7 @@
         "experts_after": 28,
         "moe_layers": 24,
         "experts_never_routed": 0,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/reap/model"
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/reap/model"
       },
       "seconds": 10.92,
       "peak_memory_gb": 1.19,
@@ -148,7 +148,7 @@
         "kl_before": 0.2611477010323033,
         "kl_after": 0.11906952706367296,
         "improved": true,
-        "model": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/dwq_lo/model",
+        "model": "~/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/dwq_lo/model",
         "train_loss_first": 0.13657183945178986,
         "train_loss_last": 0.06716468930244446
       },
@@ -195,7 +195,7 @@
         "kl_before": 0.11906952706367296,
         "kl_after": 0.1111126299310603,
         "improved": true,
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/lora/adapter"
       },
       "seconds": 159.15,
       "peak_memory_gb": 1.73,
@@ -221,7 +221,7 @@
         },
         "passed": true,
         "failures": [],
-        "adapter": "/Users/xmacbookm5/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/lora/adapter"
+        "adapter": "~/Projects/soma/fnords-runs/reap-recover-28/a/py/stages/lora/adapter"
       },
       "seconds": 3.21,
       "peak_memory_gb": 1.58,

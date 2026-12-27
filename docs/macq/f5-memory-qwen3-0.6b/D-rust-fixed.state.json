@@ -43,7 +43,7 @@
         "dtype": "float16",
         "fingerprint": "efdd524a9f5117c5",
         "mode": "whole",
-        "targets": "/Users/xmacbookm5/Projects/soma/fnords-runs/f5-memory/D-rust-fixed/stages/teacher_dump/targets",
+        "targets": "~/Projects/soma/fnords-runs/f5-memory/D-rust-fixed/stages/teacher_dump/targets",
         "teacher": "Qwen/Qwen3-0.6B",
         "top_k": 1024
       },

@@ -55,6 +55,20 @@ CLEAN_ROOTS = [
     "~/.macq/wt",
     "/tmp", "/private/tmp", "/var/folders",
 ]
+# $TMPDIR is only trusted when it sits strictly inside a standard system temp root.
+TEMP_ROOTS = ["/tmp", "/private/tmp", "/var/folders"]
+# Extra cleanup roots may never be (or contain / live inside) system directories.
+SENSITIVE_ROOTS = [
+    "/etc", "/usr", "/bin", "/sbin", "/boot", "/dev", "/proc", "/sys",
+    "/root", "/System", "/Library", "/Applications", "/opt",
+]
+LOG_SECRET_RE = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}"
+    r"|hf_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,})\b")
+LOG_ASSIGN_RE = re.compile(
+    r"(?i)\b((?:api[_-]?key|token|secret|password|passwd|authorization|auth)\s*[:=]\s*)(\S+)")
+LOG_PATH_RE = re.compile(
+    r"(?<![\w:/~])/(?:(?:Users|home|root|Volumes)/|(?:private/)?var/folders/|(?:private/)?tmp/)[^\s'\"<>|,;)]*")
 LABEL = "com.soma.macq"
 
 
@@ -154,7 +168,7 @@ def parse_job(path):
     if not meta["results"]:
         meta["results"] = "docs/macq/" + meta["name"]
     results = meta["results"].strip()
-    if not results or "\\" in results or results.startswith("/") or ".." in results.split("/"):
+    if not results or "\\" in results or "\0" in results or results.startswith("/") or ".." in results.split("/"):
         raise SystemExit("results must be a relative folder inside the repo")
     normalized = posixpath.normpath(results)
     parts = [part for part in normalized.split("/") if part and part != "."]
@@ -430,7 +444,42 @@ def _truthy(value):
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 
 
-def _safe_extra_root(raw, protected_roots):
+def _inside_checkout(path):
+    """True when path itself lies inside a git checkout."""
+    cur = os.path.realpath(path)
+    while True:
+        if os.path.exists(os.path.join(cur, ".git")):
+            return True
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return False
+        cur = parent
+
+
+def _contains_checkout(path, max_depth=3):
+    """True when path is a checkout or contains one a few levels down."""
+    if not os.path.isdir(path):
+        return False
+    root = os.path.realpath(path)
+    base_depth = root.rstrip(os.sep).count(os.sep)
+    if os.path.exists(os.path.join(root, ".git")):
+        return True
+    try:
+        for cur, dirs, files in os.walk(root, followlinks=False):
+            if ".git" in dirs or ".git" in files:
+                return True
+            depth = cur.rstrip(os.sep).count(os.sep) - base_depth
+            if depth >= max_depth:
+                dirs[:] = []
+                continue
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".venv", "target", "__pycache__")
+                       and not os.path.islink(os.path.join(cur, d))]
+    except OSError:
+        pass
+    return False
+
+
+def _safe_extra_root(raw, protected_roots, temp_only=False):
     """A user-supplied cleanup root, or None if it is too broad / a checkout."""
     raw = (raw or "").strip()
     if not raw:
@@ -444,17 +493,28 @@ def _safe_extra_root(raw, protected_roots):
         return None
     if real == home or home.startswith(real.rstrip("/") + "/"):
         return None
+    for parent in ("/home", "/Users", "/private", "/var"):
+        preal = os.path.realpath(parent)
+        if real == preal or preal.startswith(real.rstrip("/") + "/"):
+            return None
     for root in protected_roots:
         if real == root or root.startswith(real.rstrip("/") + "/"):
             return None
-    if os.path.exists(os.path.join(real, ".git")):
+    for sens in SENSITIVE_ROOTS:
+        sreal = os.path.realpath(sens)
+        if real == sreal or real.startswith(sreal.rstrip("/") + "/") or sreal.startswith(real.rstrip("/") + "/"):
+            return None
+    cwd = os.path.realpath(os.getcwd())
+    if real == cwd or cwd.startswith(real.rstrip("/") + "/"):
         return None
-    try:
-        for name in os.listdir(real):
-            if os.path.exists(os.path.join(real, name, ".git")):
-                return None
-    except OSError:
-        pass
+    if temp_only:
+        if real.startswith(home.rstrip("/") + "/"):
+            return None
+        temp_roots = [os.path.realpath(t) for t in TEMP_ROOTS]
+        if not any(real.startswith(tr.rstrip("/") + "/") for tr in temp_roots):
+            return None
+    if _inside_checkout(real) or _contains_checkout(real):
+        return None
     return real
 
 
@@ -466,14 +526,14 @@ def clean_roots():
             roots.append(real)
     extras = []
     if os.environ.get("TMPDIR"):
-        extras.append(os.environ["TMPDIR"])
+        extras.append((os.environ["TMPDIR"], True))
     try:
         with open(p("clean-roots")) as f:
-            extras += [l.strip() for l in f if l.strip() and not l.startswith("#")]
+            extras += [(l.strip(), False) for l in f if l.strip() and not l.startswith("#")]
     except FileNotFoundError:
         pass
-    for raw in extras:
-        real = _safe_extra_root(raw, roots)
+    for raw, temp_only in extras:
+        real = _safe_extra_root(raw, roots, temp_only=temp_only)
         if real and real not in roots:
             roots.append(real)
     return roots
@@ -593,13 +653,13 @@ def clean_scratch(jid, meta, st):
 def cmd_clean(a):
     ensure_dirs()
     paths = [os.path.abspath(os.path.expanduser(x)) for x in a.paths]
+    for x in paths:
+        if "\n" in x or "\r" in x or "\0" in x:
+            raise SystemExit("bad path %r" % x)
     bad = [(x, check_clean(x, a.force)) for x in paths]
     bad = [(x, why) for x, why in bad if why]
     if bad:
         raise SystemExit("\n".join("refusing %s: %s" % b for b in bad))
-    for x in paths:
-        if "\n" in x:
-            raise SystemExit("bad path %r" % x)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     lines = ["# macq: name=clean-%s" % stamp, "# macq: kind=clean", "# macq: min_free_gib=0"]
     if a.force:
@@ -614,6 +674,19 @@ def cmd_clean(a):
         cmd_add(a)
     finally:
         os.remove(tmp)
+
+
+def redact_log(data):
+    """Strip local file paths and obvious credentials from a log tail before pushing it."""
+    text = data.decode("utf-8", "replace")
+    home = os.path.expanduser("~")
+    for h in sorted({home, os.path.realpath(home)}):
+        if h and h != os.path.sep:
+            text = text.replace(h, "~")
+    text = LOG_PATH_RE.sub("<path>", text)
+    text = LOG_SECRET_RE.sub("<redacted>", text)
+    text = LOG_ASSIGN_RE.sub(r"\1<redacted>", text)
+    return text.encode("utf-8")
 
 
 def push_results(jid, meta, st):
@@ -642,6 +715,11 @@ def push_results(jid, meta, st):
                 if os.path.isdir(src):
                     shutil.rmtree(tgt, ignore_errors=True)
                     shutil.copytree(src, tgt)
+                elif name == "macq.log" and push_log:
+                    with open(src, "rb") as fsrc:
+                        data = fsrc.read()
+                    with open(tgt, "wb") as ftgt:
+                        ftgt.write(redact_log(data))
                 else:
                     shutil.copyfile(src, tgt)
             git(wt, "add", "-A", "--", meta["results"])
@@ -683,7 +761,8 @@ def write_summary(jid, meta, st, stats):
         lines.append("- For: %s" % meta["thread"])
     with open(os.path.join(out, "MACQ_RUN.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
-    # tail of the log next to the local results; push_results only commits it when push_log=1
+    # Tail of the log next to local results; push_results commits only a redacted copy, and only
+    # when the job explicitly sets push_log=1.
     data = open(p("logs", jid + ".log"), "rb").read()[-LOG_CAP:]
     with open(os.path.join(out, "macq.log"), "wb") as f:
         f.write(data)

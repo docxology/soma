@@ -1,5 +1,5 @@
 {
- "out": "/Users/xmacbookm5/Projects/soma/fnords-runs/calib-clean.jsonl",
+ "out": "~/Projects/soma/fnords-runs/calib-clean.jsonl",
  "rows": 1500,
  "files": 17601,
  "chat_rows": 0,

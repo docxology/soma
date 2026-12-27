@@ -8,7 +8,8 @@ validates against these schemas, the others can consume it.
 Status: **0.1 and 0.2 are both frozen** (0.2 on 2026-12-06, signed off by Andreas). Readers read both;
 every 0.1 document stays valid. The 0.2 additions are in the second half of this file. Changes go through a
 PR that touches this file. Additive, optional fields bump the minor version. Anything a 0.1 reader would misread bumps to 1.0. Readers reject documents
-whose `schema` version they do not speak. The v1.0 schemas under `schemas/v1.0/` are **experimental and not
+whose `schema` version they do not speak. The v1.0 schemas under
+`packages/soma-contract/soma_contract/schemas/v1.0/` are **experimental and not
 frozen**; their current status and gaps are documented in [the v1.0 section](#v10-experimental-schemas-not-frozen) at
 the end of this file.
 

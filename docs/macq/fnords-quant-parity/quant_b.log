@@ -402,7 +402,7 @@ Traceback (most recent call last):
   File "/private/tmp/fnq.aJ66/wt/crates/fnords-rs/scripts/compare_quantize.py", line 76, in <module>
     mr, _ = load(str(work / "rs/model"))
             ~~~~^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/xmacbookm5/Projects/soma/soma-repo/.venv-fnords/lib/python3.13/site-packages/mlx_lm/utils.py", line 690, in load
+  File "~/Projects/soma/soma-repo/.venv-fnords/lib/python3.13/site-packages/mlx_lm/utils.py", line 690, in load
     model, config = load_model(
                     ~~~~~~~~~~^
         model_path,
@@ -412,10 +412,10 @@ Traceback (most recent call last):
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     )
     ^
-  File "/Users/xmacbookm5/Projects/soma/soma-repo/.venv-fnords/lib/python3.13/site-packages/mlx_lm/utils.py", line 599, in load_model
+  File "~/Projects/soma/soma-repo/.venv-fnords/lib/python3.13/site-packages/mlx_lm/utils.py", line 599, in load_model
     model.load_weights(list(weights.items()), strict=strict)
     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/xmacbookm5/Projects/soma/soma-repo/.venv-fnords/lib/python3.13/site-packages/mlx/nn/layers/base.py", line 185, in load_weights
+  File "~/Projects/soma/soma-repo/.venv-fnords/lib/python3.13/site-packages/mlx/nn/layers/base.py", line 185, in load_weights
     raise ValueError(
         f"Received {num_extra} parameters not in model: \n{extras}."
     )

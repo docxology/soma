@@ -1,19 +1,19 @@
 # Soma All-Upgrades Integration Receipt
 
 - **Date:** 2026-12-15 (America/Chicago)
-- **Worktree:** `/Users/xmacbookm5/Projects/soma/integration-all-upgrades`
+- **Worktree:** `~/Projects/soma/integration-all-upgrades`
 - **Branch:** `integration/all-upgrades` (checked out, no push performed)
 - **Canonical base:** `origin/main` `f0d0a9e` ("notebook: NotebookLM source pack ...")
 - **Latest canonical update:** `origin/main` `1ab8319` ("notebook: governance v2, 12 spine moonshots, revised Wave 1 execution plan for agents") — merged at `893c427`
 - **Code/test state at original merge verification:** `bd58a47`; final test-portability addendum: `a09ffeb` (the receipt file itself is committed on top)
 - **Verified KEEP source branches merged:** **7** (5 result/receipt branches + `codex/modeling-trajectory-ingest` + local `main`'s 6 commits). This is below the rough "~13" estimate because several candidate branches were already superseded or failed/negative; see the full table below. No failed branch was merged to inflate the count.
-- **Existing dirty worktrees:** untouched (no reset/stash/commit/delete). The local `main` worktree `/Users/xmacbookm5/Projects/soma/macq-src` still holds its uncommitted edits and untracked files.
+- **Existing dirty worktrees:** untouched (no reset/stash/commit/delete). The local `main` worktree `~/Projects/soma/macq-src` still holds its uncommitted edits and untracked files.
 
 ## Environment and invocation
 
 - macOS arm64 / Apple M5, Darwin, MLX `0.32.5`, Metal `Device(gpu, 0)`.
 - Rust: `cargo 1.96.0`, `rustc 1.96.0`.
-- Python: existing `/Users/xmacbookm5/Projects/soma/soma-repo/.venv-fnords/bin/python` (Python 3.13.14). Its editable installs point at the old dirty `soma-repo` checkout, so every command used `PYTHONPATH` with the integration worktree's `packages/soma-contract`, `packages/soma-harness`, `packages/mlx-recover/src`, `egm`, and `evals` first.
+- Python: existing `~/Projects/soma/soma-repo/.venv-fnords/bin/python` (Python 3.13.14). Its editable installs point at the old dirty `soma-repo` checkout, so every command used `PYTHONPATH` with the integration worktree's `packages/soma-contract`, `packages/soma-harness`, `packages/mlx-recover/src`, `egm`, and `evals` first.
 - `cryptography 51.0.1` was installed to `/tmp/soma-int-pydeps` (external target directory, not the repo) because the existing venv lacked it.
 - `torch` is not installed in this environment, so `egm/tests/test_ep.py` was excluded with `--ignore=egm/tests/test_ep.py` for all pytest runs. This is an environment limitation, not a claim that the test passed.
 - `HF_HUB_OFFLINE=1`, `PATH=<worktree>/evals:$PATH` for pytest/benchmark.
@@ -182,10 +182,10 @@ After the original receipt was committed, a test-only portability commit `a09ffe
 Full pytest was rerun **without `--ignore`**:
 
 ```
-cd /Users/xmacbookm5/Projects/soma/integration-all-upgrades
+cd ~/Projects/soma/integration-all-upgrades
 PYTHONPATH=/tmp/soma-int-pydeps:$PWD/packages/soma-contract:$PWD/packages/soma-harness:$PWD/packages/mlx-recover/src:$PWD/egm:$PWD/evals \
 PATH=$PWD/evals:$PATH HF_HUB_OFFLINE=1 \
-/Users/xmacbookm5/Projects/soma/soma-repo/.venv-fnords/bin/python -m pytest -q
+~/Projects/soma/soma-repo/.venv-fnords/bin/python -m pytest -q
 ```
 
 Result: **948 passed, 21 skipped, 0 failed in 158.39 s**. The 21 skips are the 17 Linux-only `macq` tests on Darwin plus 4 torch-dependent EGM parity tests. Rust release verification (**334 passed, 0 failed**) and benchmark (**97.03/100**, internal grand benchmark, unchanged) remain as recorded above. With these documented platform/dependency skips, the Step 0 pytest gate is green on this macOS environment.

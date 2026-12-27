@@ -20,7 +20,7 @@ def dense(L):
     return {m: P @ Q for m, (P, Q) in L.items()}
 
 
-def write(tmp, name, L, scale=2.0):
+def write(tmp, name, L, scale=2.0, extra=None):
     d = tmp / name
     d.mkdir()
     t = {}
@@ -28,7 +28,10 @@ def write(tmp, name, L, scale=2.0):
         t[m + ".lora_a"] = np.ascontiguousarray(Q.T, np.float32)
         t[m + ".lora_b"] = np.ascontiguousarray(P.T / scale, np.float32)
     cm.save_file(t, str(d / "adapters.safetensors"))
-    (d / "adapter_config.json").write_text(json.dumps({"num_layers": 2, "lora_parameters": {"rank": 4, "scale": scale, "keys": ["q_proj"]}}))
+    cfg = {"num_layers": 2, "lora_parameters": {"rank": 4, "scale": scale, "keys": ["q_proj"]}}
+    if extra:
+        cfg.update(extra)
+    (d / "adapter_config.json").write_text(json.dumps(cfg))
     return d
 
 
@@ -124,12 +127,43 @@ def test_net_utility_weights_drive_selection():
         assert sel[m][1] is None
 
 
+def test_net_utility_nonzero_weights_favor_weighted_source():
+    rng = np.random.default_rng(3)
+    a = {m: (rng.normal(size=(24, 4)), rng.normal(size=(4, 16))) for m in MODS}
+    # Highly overlapping tasks: interference decides whether a direction is kept.
+    b = {m: (a[m][0].copy(), a[m][1] + 0.5 * rng.normal(size=(4, 16))) for m in MODS}
+    _, hi_a = cm.net_utility([a, b], MODS, rank=2, weights=[0.9, 0.1], alpha=1, lam=0.5)
+    _, hi_b = cm.net_utility([a, b], MODS, rank=2, weights=[0.1, 0.9], alpha=1, lam=0.5)
+    assert hi_a["kept_per_task"][0] > hi_a["kept_per_task"][1]
+    assert hi_b["kept_per_task"][1] > hi_b["kept_per_task"][0]
+
+
 def test_net_utility_weighted_merge_applies_weights_once():
     a, b = lora(1), lora(2)
     out, _ = cm.merge([a, b], "nu-ta", rank=8, weights=[2.0, 0.5], alpha=1, lam=0.0)
     for m in MODS:
         want = 2.0 * (a[m][0] @ a[m][1]) + 0.5 * (b[m][0] @ b[m][1])
         np.testing.assert_allclose(out[m][0] @ out[m][1], want, atol=1e-8)
+
+
+def test_save_lora_keeps_per_module_ranks_without_padding(tmp_path):
+    rng = np.random.default_rng(7)
+    ranks = {m: r for m, r in zip(MODS, (1, 2, 3))}
+    mods = {m: (rng.normal(size=(24, r)), rng.normal(size=(r, 16))) for m, r in ranks.items()}
+    out = tmp_path / "unpadded"
+    info = cm.save_lora(out, mods, {"lora_parameters": {"rank": 4, "scale": 2.0}}, {})
+    assert info["ranks"] == ranks
+    assert info["max_rank"] == 3 and info["padded_rank"] == 3
+    assert info["padded_elements"] == info["unpadded_elements"]
+    assert info["padding_pct"] == 0.0
+    raw = cm.load_file(str(out / "adapters.safetensors"))
+    for m, r in ranks.items():
+        assert raw[m + ".lora_a"].shape == (16, r)
+        assert raw[m + ".lora_b"].shape == (r, 24)
+    back, cfg = cm.load_lora(out)
+    assert cfg["lora_parameters"]["scale"] == 1.0
+    for m in MODS:
+        np.testing.assert_allclose(back[m][0] @ back[m][1], mods[m][0] @ mods[m][1], atol=1e-5)
 
 
 def test_bare_adapters_require_base_assertion(tmp_path):
@@ -141,7 +175,29 @@ def test_bare_adapters_require_base_assertion(tmp_path):
              "--out", str(tmp_path / "m")])
     info = json.loads((tmp_path / "m" / "merge.json").read_text())
     assert info["base"] == "blake3:bare"
-    assert info["unpadded_elements"] > 0 and info["padded_elements"] >= info["unpadded_elements"]
+    assert info["unpadded_elements"] > 0 and info["padded_elements"] == info["unpadded_elements"]
+
+
+def test_bare_adapter_config_base_metadata_is_verified(tmp_path):
+    a, b = lora(1), lora(2)
+    da = write(tmp_path, "a", a, extra={"base_hash": "blake3:aaa"})
+    db = write(tmp_path, "b", b, extra={"base_hash": "blake3:bbb"})
+    with pytest.raises(SystemExit, match="different bases"):
+        cm.main([str(da), str(db), "--method", "ta", "--out", str(tmp_path / "x")])
+    # A consistent recorded base hash verifies the merge without an extra --base assertion.
+    db2 = write(tmp_path, "b2", b, extra={"base_hash": "blake3:aaa"})
+    cm.main([str(da), str(db2), "--method", "ta", "--out", str(tmp_path / "y")])
+    info = json.loads((tmp_path / "y" / "merge.json").read_text())
+    assert info["base"] == "blake3:aaa"
+    with pytest.raises(SystemExit, match="does not match"):
+        cm.main([str(da), str(db2), "--method", "ta", "--base", "blake3:other",
+                 "--out", str(tmp_path / "z")])
+    # Conflicting adapter_config model identities are also refused.
+    da_m = write(tmp_path, "am", a, extra={"model": "base-a"})
+    db_m = write(tmp_path, "bm", b, extra={"model": "base-b"})
+    with pytest.raises(SystemExit, match="different bases"):
+        cm.main([str(da_m), str(db_m), "--method", "ta", "--base", "blake3:same",
+                 "--out", str(tmp_path / "w")])
 
 
 def test_cli_roundtrip_and_base_check(tmp_path):
@@ -160,6 +216,10 @@ def test_cli_roundtrip_and_base_check(tmp_path):
              "--out", str(tmp_path / "n")])
     info = json.loads((tmp_path / "n" / "merge.json").read_text())
     assert info["padded_rank"] == max(info["ranks"].values())
+    assert info["padded_elements"] == info["unpadded_elements"] and info["padding_pct"] == 0.0
+    raw = cm.load_file(str(tmp_path / "n" / "adapters.safetensors"))
+    for m, r in info["ranks"].items():
+        assert raw[m + ".lora_a"].shape[1] == r and raw[m + ".lora_b"].shape[0] == r
     # Crafts on different bases are refused.
     for d, h in ((da, "aa"), (db, "bb")):
         c = tmp_path / f"{d.name}.craft"
