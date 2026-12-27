@@ -15,7 +15,9 @@ relational triples using a 2-level hierarchical HRR architecture:
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
+import json
 import time
 from typing import Any, Sequence
 
@@ -433,27 +435,81 @@ class HierarchicalHolographicEGM:
 
     # ---------------------------------------------------- Reporting & Benchmark
 
-    def density_report(self) -> dict[str, Any]:
-        """Report memory footprint and compression ratio vs naive dense N x N float32."""
+    def density_report(
+        self,
+        triples: Sequence[tuple[str, str, str]] | None = None,
+    ) -> dict[str, Any]:
+        """Report tensor, codebook, and sparse-baseline storage metrics.
+
+        Preserves ``compression_ratio`` (``naive_dense_bytes / memory_bytes``)
+        for backward compatibility, while also reporting the target codebook
+        needed to decode ``H`` (``target_codebook_bytes``,
+        ``runtime_codebook_bytes``, ``total_artifact_bytes``) and, when
+        ``triples`` is supplied, exact raw and ``gzip`` sparse-triple
+        baselines (``raw_triples_bytes``, ``gzip_triples_bytes``,
+        ``vs_raw_triples_ratio``, ``vs_gzip_triples_ratio``).
+        """
         n_triples = int(self._n_triples)
         memory_bytes = int(self.H.nbytes)
         bytes_per_triple = float(memory_bytes / n_triples) if n_triples > 0 else 0.0
         n_symbols = len(self._symbols)
+        n_targets = len(self._target_list)
         naive_dense_bytes = int(n_symbols * n_symbols * 4)
         compression_ratio = (
             float(naive_dense_bytes / memory_bytes) if memory_bytes > 0 else 0.0
         )
+
+        # Decoding H requires the target symbol list (persisted as JSON in organ
+        # metadata) and builds an (n_targets, sub_dim) float32 codebook in RAM.
+        target_codebook_bytes = len(
+            json.dumps(self._target_list, separators=(",", ":")).encode("utf-8")
+        )
+        runtime_codebook_bytes = int(n_targets * self.sub_dim * 4)
+        total_artifact_bytes = memory_bytes + target_codebook_bytes
+
+        raw_triples_bytes: int | None = None
+        gzip_triples_bytes: int | None = None
+        vs_raw_triples_ratio: float | None = None
+        vs_gzip_triples_ratio: float | None = None
+        if triples is not None:
+            raw_payload = "\n".join(
+                f"{entity}\t{relation}\t{target}"
+                for entity, relation, target in triples
+            ).encode("utf-8")
+            raw_triples_bytes = len(raw_payload)
+            gzip_triples_bytes = len(
+                gzip.compress(raw_payload, compresslevel=9, mtime=0)
+            )
+            vs_raw_triples_ratio = (
+                float(raw_triples_bytes / total_artifact_bytes)
+                if total_artifact_bytes > 0
+                else 0.0
+            )
+            vs_gzip_triples_ratio = (
+                float(gzip_triples_bytes / total_artifact_bytes)
+                if total_artifact_bytes > 0
+                else 0.0
+            )
+
         return {
             "n_triples": n_triples,
             "n_symbols": n_symbols,
+            "n_targets": n_targets,
             "dim": self.dim,
             "n_buckets": self.n_buckets,
             "sub_dim": self.sub_dim,
             "storage_dtype": str(self.H.dtype),
             "memory_bytes": memory_bytes,
+            "target_codebook_bytes": target_codebook_bytes,
+            "runtime_codebook_bytes": runtime_codebook_bytes,
+            "total_artifact_bytes": total_artifact_bytes,
             "bytes_per_triple": bytes_per_triple,
             "naive_dense_bytes": naive_dense_bytes,
             "compression_ratio": compression_ratio,
+            "raw_triples_bytes": raw_triples_bytes,
+            "gzip_triples_bytes": gzip_triples_bytes,
+            "vs_raw_triples_ratio": vs_raw_triples_ratio,
+            "vs_gzip_triples_ratio": vs_gzip_triples_ratio,
         }
 
     def scale_benchmark(
@@ -499,7 +555,7 @@ class HierarchicalHolographicEGM:
         target_mem.store_batch(triples)
         store_elapsed_s = time.perf_counter() - t0
 
-        report = target_mem.density_report()
+        report = target_mem.density_report(triples=triples)
 
         # Warmup & benchmark NumPy
         np_results = target_mem.query_batch_settled(

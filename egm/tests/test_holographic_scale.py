@@ -157,3 +157,43 @@ def test_auto_backend_uses_numpy_for_small_batches(monkeypatch: pytest.MonkeyPat
     res = mem.query_batch_settled([("sym_a", "defined_in")], backend="auto")
     assert res[0][0] == "file:a.rs"
     assert calls == ["numpy"]
+
+
+def test_density_report_codebook_and_sparse_baselines() -> None:
+    mem = HierarchicalHolographicEGM(dim=1024, n_buckets=16, sub_dim=512)
+    triples, targets = _make_1500_triples(1500)
+    mem.store_batch(triples, refine=False)
+
+    # Without triples, codebook accounting is still reported and sparse fields are None.
+    no_triples = mem.density_report()
+    assert no_triples["n_targets"] == len(targets)
+    assert no_triples["target_codebook_bytes"] > 0
+    assert no_triples["runtime_codebook_bytes"] == len(targets) * 512 * 4
+    assert (
+        no_triples["total_artifact_bytes"]
+        == no_triples["memory_bytes"] + no_triples["target_codebook_bytes"]
+    )
+    assert no_triples["raw_triples_bytes"] is None
+    assert no_triples["gzip_triples_bytes"] is None
+    assert no_triples["vs_raw_triples_ratio"] is None
+    assert no_triples["vs_gzip_triples_ratio"] is None
+
+    # With triples, exact raw and deterministic gzip baselines are computed.
+    with_triples = mem.density_report(triples=triples)
+    assert with_triples["raw_triples_bytes"] is not None
+    assert with_triples["gzip_triples_bytes"] is not None
+    assert 0 < with_triples["gzip_triples_bytes"] < with_triples["raw_triples_bytes"]
+    assert with_triples["vs_raw_triples_ratio"] == pytest.approx(
+        with_triples["raw_triples_bytes"] / with_triples["total_artifact_bytes"]
+    )
+    assert with_triples["vs_gzip_triples_ratio"] == pytest.approx(
+        with_triples["gzip_triples_bytes"] / with_triples["total_artifact_bytes"]
+    )
+
+    # scale_benchmark populates the sparse-baseline fields automatically.
+    bench = scale_benchmark(n_triples=300, n_buckets=4, sub_dim=256)
+    assert bench["total_artifact_bytes"] > bench["memory_bytes"]
+    assert bench["raw_triples_bytes"] is not None
+    assert bench["gzip_triples_bytes"] is not None
+    assert bench["vs_raw_triples_ratio"] is not None
+    assert bench["vs_gzip_triples_ratio"] is not None
