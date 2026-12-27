@@ -111,14 +111,19 @@ Soma contains both production-tested plumbing and active research components. He
 **Implemented and tested in CI or documented local runs** (receipts noted per claim; numbers without an archived receipt are explicit internal runs):
 - **Contract & cross-language parity:** `packages/soma-contract` and `crates/soma-core` agree byte-for-byte on BLAKE3 hashes, canonical JSON, Ed25519 signatures, epoch chains, and promotion/rollback rules (tested via shared vectors on both Linux and macOS).
 - **Deterministic eval suite (`evals/`):** All 48 Rust tasks validate in full local runs (baseline fails, reference solution passes) under `cargo test --offline`; CI samples 3 `cargo_test` tasks per push, and no full-suite receipt is archived in-repo.
+- **`soma-daemon` OpenAI-compatible proxy (`crates/soma-runtime`):** Pure-Rust HTTP/SSE server (`--upstream http://host:port/v1`, optional `--craft-mode zebra`, `--api-key-env`) verified against local loopback mock servers with real HTTP `502` propagation on upstream failures.
 - **Model compression & recovery (`packages/mlx-recover` / `crates/fnords-rs`):** Uniform 4-bit + DWQ + unfused recovery LoRA on `Qwen3-1.7B` reaches **1.004×** float perplexity at **1,008 MB** (<1/3 float size, measured on a 16 GB M5 laptop in 36 min; raw logs in `docs/macq/fnords-compare-qwen3-1.7b-clean/`). The "clean" calibration audit in that folder still reports `probe_hits: 5` (`calib_audit.json`), and the earlier **1.002×** run calibrated on sources that included the eval data (`docs/macq/fnords-compare-qwen3-1.7b/`) is superseded and kept only for history.
+- **Negative results and reality checks (kept in `main`):**
+  - [`egm/jepa/`](egm/jepa/README.md) ([#72](https://github.com/xirtus/soma/pull/72)): affine outcome-latent JEPA showed no statistically significant win over `logprob` on 53 struct tasks (13 mixed) and 8 coding tasks (3 mixed). Companion [`egm/jepa/probe_compare.py`](egm/jepa/probe_compare.py) tests discriminative & ranking probes vs. generative JEPA and documents the `N >= 256` task power floor.
+  - [`egm/compress/`](egm/compress/README.md) ([#74](https://github.com/xirtus/soma/pull/74), [#85](https://github.com/xirtus/soma/pull/85)): cross-layer weight sharing (`tucker`, `sharev`) and unshared `lowrank` lost decisively to `rtn4` / `rtn3`; typed relational graphs only beat dense MLPs on rule-dominated stores (`rho >= 0.9`).
+  - `packages/soma-harness/soma/grand_benchmark.py`: a fast (~0.3s) **synthetic smoke/regression suite** (including a 6-node / 2-relation toy active-learning check), **not** a real-world LLM benchmark.
 - **Nightly training & gating loop (`soma work` + `soma sleep`):** Proven end-to-end on real weights in internal single runs (`0/24 → 10/24 → 14/24` held-out Rust tasks across two cycles), with failed/overfit candidates automatically rejected by the gate. The per-night caveats are in [`packages/soma-harness/README.md`](packages/soma-harness/README.md); raw run receipts are not archived in-repo.
 - **Static craft hub (`soma-hub`):** `keygen`, `sign-craft`, `init`, `submit`, `serve`, `list`, and `pull` work end-to-end on `soma.craft/0.1` artifacts, with end-to-end tests in CI.
 - **LoRA merging (`tools/craft_merge`):** Tested across 4-craft merges (including a documented negative result where 1 of 4 slices hit 85% vs. a 90% target — see [`tools/craft_merge/README.md`](tools/craft_merge/README.md)).
 
 **Experimental / in progress:**
-- **`soma-daemon` generation backend:** The Rust HTTP/SSE daemon (`crates/soma-runtime`) verifies bundles, routes crafts, and serves telemetry, but currently uses a placeholder text generator until wired directly to a live inference engine like Zebra.
-- **`egm/` & associative memory:** Typed factor graphs and holographic associative-memory banks are implemented and benchmarked on synthetic/structured tasks. These are internal runs (see [`egm/README.md`](egm/README.md) for per-round tables; raw logs are not all archived): 85% vs. 42% BiGRU on unseen nested-struct depth; **94.4%** Sudoku-hard with 81k params on CPU using **16 restarts and rule-checker picks on a 1,800-puzzle subset** (82.8% single pass); and 97.7–100% recall on 600–1,500 stored triples in the 16,384-byte in-memory `(16, 512)` float16 bank. The `soma.craft/0.2` GGUF export path currently writes that bank as a **float32** tensor (32,768 bytes), so an exported GGUF organ is not a 16 KB f16 file; the `.lobe` engram cartridge (4096 × f32 = 16,384 bytes) is yet another format. They are still being integrated into general end-to-end coding workflows.
+- **`soma-daemon` generation backend:** The Rust HTTP/SSE daemon (`crates/soma-runtime`) now proxies `/v1/chat/completions` to OpenAI-compatible HTTP upstreams; direct in-process inference-engine integration remains roadmap work.
+- **`egm/` & associative memory:** Typed factor graphs and holographic associative-memory banks are implemented and benchmarked on synthetic/structured tasks. These are internal runs (see [`egm/README.md`](egm/README.md) for per-round tables; raw logs are not all archived): 85% vs. 42% BiGRU on unseen nested-struct depth; **94.4%** Sudoku-hard with 81k params on CPU using **16 restarts and rule-checker picks on a 1,800-puzzle subset** (82.8% single pass); and 97.7–100% recall on 600–1,500 stored triples in the 16,384-byte in-memory `(16, 512)` float16 bank. The `soma.craft/0.2` GGUF export path currently writes that bank as a **float32** tensor (32,768 bytes), so an exported GGUF organ is not a 16 KB f16 file; the `.lobe` engram cartridge (4096 × f32 = 16,384 bytes) is yet another format. Dense-matrix ratios omit the target symbol codebook (see [issue #83](https://github.com/xirtus/soma/issues/83)). They are still being integrated into general end-to-end coding workflows.
 - **Latent critic, fast-weight plasticity, and `soma.craft/0.3`:** Implemented in `packages/soma-harness` and `crates/soma-runtime` with unit and microbenchmark suites; large-scale real-model validation is ongoing.
 
 **Negative results and failed runs kept in-repo:**
@@ -156,10 +161,11 @@ cargo test -p soma-core --features std
 # Run the pure-Rust runtime microbenchmarks
 ./target/release/soma-bench --json | head -n 20
 
-# Inspect CLI options
+# Inspect CLI options and verify public docs
 ./target/release/fnords --help
 ./target/release/soma-hub --help
 ./target/release/soma-daemon --help
+python3 tools/docs_check.py
 ```
 
 ### 2. Install the Python contract & bundle harness (any OS, Python 3.11+)

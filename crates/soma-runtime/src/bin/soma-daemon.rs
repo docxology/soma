@@ -1,18 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Zero-Python native Rust daemon for the Soma online awake runtime.
+//! Zero-Python native Rust daemon for the Soma online runtime.
+//!
+//! Proxies `/v1/chat/completions` to any OpenAI-compatible HTTP server
+//! (Zebra, `llama.cpp`, vLLM, Ollama, `mlx_lm.server`, etc.) while managing
+//! `.soma` bundle epoch verification, craft routing, telemetry, and SSE events.
 
 use std::env;
 use std::process;
+use std::time::Duration;
 
 const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8088";
 const DEFAULT_BUNDLE_PATH: &str = ".";
 const DEFAULT_DIM: usize = 64;
+const DEFAULT_MODEL: &str = "default";
+const DEFAULT_TIMEOUT_SECS: u64 = 60;
+const DEFAULT_CRAFT_MODE: &str = "openai";
 
 #[derive(Debug, Clone)]
 struct CliConfig {
     bundle: String,
     bind: String,
     dim: usize,
+    upstream: Option<String>,
+    model: String,
+    api_key_env: Option<String>,
+    timeout_secs: u64,
+    craft_mode: String,
+    demo_echo: bool,
     help: bool,
 }
 
@@ -22,6 +36,12 @@ impl Default for CliConfig {
             bundle: DEFAULT_BUNDLE_PATH.to_string(),
             bind: DEFAULT_BIND_ADDR.to_string(),
             dim: DEFAULT_DIM,
+            upstream: None,
+            model: DEFAULT_MODEL.to_string(),
+            api_key_env: None,
+            timeout_secs: DEFAULT_TIMEOUT_SECS,
+            craft_mode: DEFAULT_CRAFT_MODE.to_string(),
+            demo_echo: false,
             help: false,
         }
     }
@@ -29,15 +49,30 @@ impl Default for CliConfig {
 
 fn print_usage() {
     println!(
-        "soma-daemon — native Rust online runtime server\n\n\
+        "soma-daemon — native Rust runtime server for .soma bundles\n\n\
          USAGE:\n\
-         \tsoma-daemon [OPTIONS]\n\n\
+         \tsoma-daemon --upstream <http://host:port/v1> [OPTIONS]\n\
+         \tsoma-daemon --demo-echo [OPTIONS]\n\n\
          OPTIONS:\n\
-         \t--bundle <path>       Path to Soma bundle root (default: .)\n\
-         \t--bind <host:port>    HTTP/SSE bind address (default: {DEFAULT_BIND_ADDR})\n\
-         \t--dim <usize>         Residual stream hidden dimension (default: {DEFAULT_DIM})\n\
-         \t-h, --help            Print this help message and exit"
+         \t--bundle <path>         Path to Soma bundle root (default: .)\n\
+         \t--bind <host:port>      HTTP/SSE bind address (default: {DEFAULT_BIND_ADDR})\n\
+         \t--upstream <url>        OpenAI-compatible HTTP base URL (e.g. http://127.0.0.1:8080/v1)\n\
+         \t--model <name>          Model name forwarded to --upstream (default: {DEFAULT_MODEL})\n\
+         \t--api-key-env <VAR>     Env var holding optional Bearer API key for --upstream\n\
+         \t--timeout-secs <N>      Upstream connect/read timeout in seconds (default: {DEFAULT_TIMEOUT_SECS})\n\
+         \t--craft-mode <mode>     Craft forwarding mode: openai|zebra (default: {DEFAULT_CRAFT_MODE})\n\
+         \t--dim <usize>           Residual stream hidden dimension (default: {DEFAULT_DIM})\n\
+         \t--demo-echo             Explicitly run with an offline echo generator for smoke tests\n\
+         \t-h, --help              Print this help message and exit"
     );
+}
+
+fn next_value<'a>(
+    args: &mut impl Iterator<Item = String>,
+    flag: &str,
+) -> Result<String, String> {
+    args.next()
+        .ok_or_else(|| format!("{flag} requires a value"))
 }
 
 fn parse_args() -> Result<CliConfig, String> {
@@ -51,25 +86,54 @@ fn parse_args() -> Result<CliConfig, String> {
         } else if let Some(val) = arg.strip_prefix("--bundle=") {
             cfg.bundle = val.to_string();
         } else if arg == "--bundle" {
-            cfg.bundle = args
-                .next()
-                .ok_or_else(|| "--bundle requires a <path> value".to_string())?;
+            cfg.bundle = next_value(&mut args, "--bundle")?;
         } else if let Some(val) = arg.strip_prefix("--bind=") {
             cfg.bind = val.to_string();
         } else if arg == "--bind" {
-            cfg.bind = args
-                .next()
-                .ok_or_else(|| "--bind requires a <host:port> value".to_string())?;
+            cfg.bind = next_value(&mut args, "--bind")?;
+        } else if let Some(val) = arg.strip_prefix("--upstream=") {
+            cfg.upstream = Some(val.to_string());
+        } else if arg == "--upstream" {
+            cfg.upstream = Some(next_value(&mut args, "--upstream")?);
+        } else if let Some(val) = arg.strip_prefix("--model=") {
+            cfg.model = val.to_string();
+        } else if arg == "--model" {
+            cfg.model = next_value(&mut args, "--model")?;
+        } else if let Some(val) = arg.strip_prefix("--api-key-env=") {
+            cfg.api_key_env = Some(val.to_string());
+        } else if arg == "--api-key-env" {
+            cfg.api_key_env = Some(next_value(&mut args, "--api-key-env")?);
+        } else if let Some(val) = arg.strip_prefix("--timeout-secs=") {
+            cfg.timeout_secs = parse_positive_u64("--timeout-secs", val)?;
+        } else if arg == "--timeout-secs" {
+            let raw = next_value(&mut args, "--timeout-secs")?;
+            cfg.timeout_secs = parse_positive_u64("--timeout-secs", &raw)?;
+        } else if let Some(val) = arg.strip_prefix("--craft-mode=") {
+            cfg.craft_mode = val.to_string();
+        } else if arg == "--craft-mode" {
+            cfg.craft_mode = next_value(&mut args, "--craft-mode")?;
         } else if let Some(val) = arg.strip_prefix("--dim=") {
             cfg.dim = parse_dim(val)?;
         } else if arg == "--dim" {
-            let raw = args
-                .next()
-                .ok_or_else(|| "--dim requires a <usize> value".to_string())?;
+            let raw = next_value(&mut args, "--dim")?;
             cfg.dim = parse_dim(&raw)?;
+        } else if arg == "--demo-echo" {
+            cfg.demo_echo = true;
         } else {
             return Err(format!("unknown argument: {arg}"));
         }
+    }
+
+    if !cfg.help && cfg.upstream.is_none() && !cfg.demo_echo {
+        return Err(
+            "no generation backend configured: pass --upstream <http://host:port/v1> \
+             (or --demo-echo explicitly for offline smoke testing)"
+                .to_string(),
+        );
+    }
+
+    if !cfg.help && cfg.upstream.is_some() && cfg.demo_echo {
+        return Err("pass either --upstream or --demo-echo, not both".to_string());
     }
 
     Ok(cfg)
@@ -231,17 +295,29 @@ fn load_handbook_clamper(bundle_root: &std::path::Path) -> anyhow::Result<soma_r
     ))
 }
 
+fn parse_positive_u64(flag: &str, raw: &str) -> Result<u64, String> {
+    let val = raw
+        .parse::<u64>()
+        .map_err(|e| format!("invalid {flag} value '{raw}': {e}"))?;
+    if val == 0 {
+        return Err(format!("{flag} must be greater than 0"));
+    }
+    Ok(val)
+}
+
 #[cfg(feature = "http")]
 fn run_daemon(cfg: CliConfig) -> anyhow::Result<()> {
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
     use std::thread;
-    use std::time::Duration;
 
     use soma_runtime::critic::{BestOfAutoRouter, LiveResidualTap};
     use soma_runtime::pager::CraftPager;
     use soma_runtime::plasticity::RelationalGraph;
-    use soma_runtime::server::{GenerateFn, SomaRuntimeServer};
+    use soma_runtime::server::{GenerateFn, GenerateResultFn, SomaRuntimeServer};
+    use soma_runtime::upstream::{
+        CraftForwardMode, OpenAiUpstreamClient, UpstreamChatRequest, UpstreamConfig,
+    };
 
     let pager = Arc::new(CraftPager::open(&cfg.bundle, 8)?);
     let epoch = pager.active_epoch();
@@ -252,8 +328,9 @@ fn run_daemon(cfg: CliConfig) -> anyhow::Result<()> {
     let tap = Arc::new(Mutex::new(LiveResidualTap::with_dim(0, cfg.dim)));
     let graph = Arc::new(Mutex::new(RelationalGraph::new()));
     let router = BestOfAutoRouter::new();
-    let generate_fn: GenerateFn =
-        Arc::new(|prompt, idx| format!("soma-daemon candidate-{idx}: {prompt}"));
+
+    let fallback_gen: GenerateFn =
+        Arc::new(|prompt, idx| format!("soma-daemon demo-echo candidate-{idx}: {prompt}"));
 
     let mut server_builder = SomaRuntimeServer::new(
         Arc::clone(&pager),
@@ -261,7 +338,7 @@ fn run_daemon(cfg: CliConfig) -> anyhow::Result<()> {
         tap,
         graph,
         router,
-        generate_fn,
+        fallback_gen,
     );
     if let Ok(token) = std::env::var("SOMA_RUNTIME_AUTH_TOKEN") {
         if !token.trim().is_empty() {
@@ -271,12 +348,47 @@ fn run_daemon(cfg: CliConfig) -> anyhow::Result<()> {
     if let Ok(origin) = std::env::var("SOMA_RUNTIME_CORS_ORIGIN") {
         server_builder = server_builder.with_cors_allow_origin(origin);
     }
+
+    let backend_label = if let Some(ref upstream_url) = cfg.upstream {
+        let craft_mode = CraftForwardMode::parse(&cfg.craft_mode)?;
+        let ucfg = UpstreamConfig::new(
+            upstream_url,
+            cfg.model.clone(),
+            cfg.api_key_env.as_deref(),
+            Duration::from_secs(cfg.timeout_secs),
+            craft_mode,
+        )?;
+        let client = Arc::new(OpenAiUpstreamClient::new(ucfg));
+        let label = format!(
+            "upstream={} model={} craft_mode={:?}",
+            client.endpoint_display(),
+            client.model(),
+            craft_mode
+        );
+        let gen_res: GenerateResultFn = Arc::new(move |req| {
+            client.complete_request(&UpstreamChatRequest {
+                messages: &req.messages,
+                craft_hashes: &req.craft_hashes,
+                candidate_idx: req.candidate_idx,
+                temperature: req.temperature,
+                max_tokens: req.max_tokens,
+            })
+        });
+        server_builder = server_builder.with_fallible_generator(gen_res);
+        label
+    } else {
+        eprintln!(
+            "WARNING: soma-daemon running with --demo-echo (responses are echoed locally, not generated by a model)"
+        );
+        "demo-echo".to_string()
+    };
+
     let server = Arc::new(server_builder);
     let handle = Arc::clone(&server).start(&cfg.bind)?;
 
     println!(
-        "soma-daemon listening on {} | epoch_id={} | manifest_hash={} | dim={}",
-        handle.addr, epoch.epoch_id, epoch.manifest_hash, cfg.dim
+        "soma-daemon listening on {} | epoch_id={} | manifest_hash={} | dim={} | {}",
+        handle.addr, epoch.epoch_id, epoch.manifest_hash, cfg.dim, backend_label
     );
 
     while !server.shutdown.load(Ordering::Acquire) {
