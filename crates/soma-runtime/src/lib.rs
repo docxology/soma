@@ -65,3 +65,5 @@ pub mod zero_copy_weights;
 
 #[cfg(feature = "http")]
 pub mod server;
+#[cfg(feature = "http")]
+pub mod upstream;

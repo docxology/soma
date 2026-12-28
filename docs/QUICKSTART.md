@@ -23,7 +23,7 @@ This builds the following binaries in `target/release/`:
 
 | Binary | Crate | Purpose |
 |---|---|---|
-| `soma-daemon` | `soma-runtime` | HTTP/SSE runtime server for a `.soma` bundle (currently uses a placeholder text generator until wired to an inference backend) |
+| `soma-daemon` | `soma-runtime` | HTTP/SSE runtime server proxying to any OpenAI-compatible backend (`--upstream <url>`, optional `--craft-mode zebra`, or `--demo-echo` for offline smoke tests) |
 | `soma-distill` | `soma-runtime` | Harvest verified traces into a compact 16 KB EGM memory file |
 | `soma-solve` | `soma-runtime` | Candidate search with verifier-guided pruning |
 | `soma-review` | `soma-runtime` | Inspect, approve, or drop staged candidates in a bundle |
@@ -145,7 +145,7 @@ $ZEBRA serve qwen3-0.6b.gguf --port 8080 --no-think --craft recover=$RUN/qwen3-0
 
 curl -s http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/json' -d '{
   "messages": [{"role": "user", "content": "Explain what a mutex is in two sentences."}],
-  "crafts": ["recover"], "max_tokens": 120}'
+  "crafts": [{"id": "recover", "scale": 1.0}], "max_tokens": 120}'
 ```
 
 Omit `"crafts"` and the same server answers with the bare 4-bit model.

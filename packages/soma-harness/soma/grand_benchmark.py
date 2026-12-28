@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Subsystem Benchmark & Scorecard.
+"""Synthetic Subsystem Smoke & Regression Suite.
 
-Runs a fast (<5s) local benchmark across CPU (and optional GPU/MLX when available)
-exercising key experimental subsystems:
+Runs a fast (<5s) local smoke test across CPU (and optional GPU/MLX when available)
+exercising experimental subsystems on small synthetic tasks (e.g. a 6-node / 2-relation
+active-learning graph). These numbers are regression checks, NOT real-world LLM
+benchmark scores:
   1. Holographic EGM Density & Multi-Hop Reasoning (`egm.holographic_scale`,
      `egm.holographic_multihop`)
   2. Damped Symplectic Settling & Parallel EGM (`egm.symplectic_egm`,

@@ -34,6 +34,21 @@ const SSE_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 /// Pluggable local inference callback invoked during candidate generation.
 pub type GenerateFn = Arc<dyn Fn(&str, usize) -> String + Send + Sync>;
 
+/// Full request passed to a fallible upstream backend (preserves multi-turn
+/// `messages`, caller `temperature`/`max_tokens`, and routed craft hashes).
+#[derive(Debug, Clone)]
+pub struct ProxyChatRequest {
+    pub messages: Vec<JsonValue>,
+    pub craft_hashes: Vec<String>,
+    pub candidate_idx: usize,
+    pub temperature: Option<f64>,
+    pub max_tokens: Option<u32>,
+}
+
+/// Fallible inference callback returning `Err(msg)` when an upstream backend fails
+/// (mapped to HTTP `502 Bad Gateway` instead of returning fake HTTP `200` text).
+pub type GenerateResultFn = Arc<dyn Fn(&ProxyChatRequest) -> Result<String> + Send + Sync>;
+
 /// Structured MMSP-compatible content block for interleaved reasoning and tool use.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -196,6 +211,7 @@ pub struct SomaRuntimeServer {
     pub organism: Arc<Mutex<OrganismEngine>>,
     pub events: Arc<Mutex<Vec<RuntimeEvent>>>,
     pub generate_fn: GenerateFn,
+    pub generate_result_fn: Option<GenerateResultFn>,
     pub shutdown: Arc<AtomicBool>,
     next_seq: AtomicU64,
     trace_write_lock: Mutex<()>,
@@ -221,6 +237,7 @@ impl SomaRuntimeServer {
             organism: Arc::new(Mutex::new(OrganismEngine::default())),
             events: Arc::new(Mutex::new(Vec::new())),
             generate_fn,
+            generate_result_fn: None,
             shutdown: Arc::new(AtomicBool::new(false)),
             next_seq: AtomicU64::new(1),
             trace_write_lock: Mutex::new(()),
@@ -230,6 +247,12 @@ impl SomaRuntimeServer {
     /// Replace the server's [`OrganismEngine`] instance before starting.
     pub fn with_organism_engine(mut self, organism: Arc<Mutex<OrganismEngine>>) -> Self {
         self.organism = organism;
+        self
+    }
+
+    /// Attach a fallible upstream generation callback (errors return HTTP `502`).
+    pub fn with_fallible_generator(mut self, gen: GenerateResultFn) -> Self {
+        self.generate_result_fn = Some(gen);
         self
     }
 
@@ -396,6 +419,23 @@ impl SomaRuntimeServer {
                     });
                     if write_json_response(&mut writer, 404, "Not Found", &payload, &[], close)
                         .is_err()
+                    {
+                        break;
+                    }
+                }
+                Err(HttpError::BadGateway(msg)) => {
+                    let payload = json!({
+                        "error": { "message": msg, "type": "bad_gateway" }
+                    });
+                    if write_json_response(
+                        &mut writer,
+                        502,
+                        "Bad Gateway",
+                        &payload,
+                        &[],
+                        close,
+                    )
+                    .is_err()
                     {
                         break;
                     }
@@ -673,6 +713,23 @@ impl SomaRuntimeServer {
             .ok_or_else(|| HttpError::BadRequest("JSON body must be an object".to_string()))?;
 
         let prompt = extract_prompt_from_chat_request(obj)?;
+        let raw_messages: Vec<JsonValue> = obj
+            .get("messages")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_else(|| vec![json!({"role": "user", "content": prompt})]);
+        if self.generate_result_fn.is_some()
+            && obj.get("stream").and_then(|v| v.as_bool()) == Some(true)
+        {
+            return Err(HttpError::BadRequest(
+                "`stream: true` is not supported yet by the upstream proxy; send `stream: false`".into(),
+            ));
+        }
+        let caller_temperature = obj.get("temperature").and_then(|v| v.as_f64());
+        let caller_max_tokens = obj
+            .get("max_tokens")
+            .and_then(|v| v.as_u64())
+            .and_then(|n| u32::try_from(n).ok());
         let requested_model = obj
             .get("model")
             .and_then(|v| v.as_str())
@@ -695,6 +752,7 @@ impl SomaRuntimeServer {
         };
         let prompt_vec = deterministic_embed(&prompt, dim);
         let routed = self.pager.route_prompt(&prompt_vec, 4);
+        let routed_hashes: Vec<String> = routed.iter().map(|(c, _)| c.craft_hash.clone()).collect();
         let routed_crafts: Vec<String> = routed.into_iter().map(|(c, _)| c.name).collect();
 
         let tap_signal = {
@@ -722,6 +780,7 @@ impl SomaRuntimeServer {
                     "`best_of` must be `'auto'` or a positive integer".into(),
                 ));
             }
+            None if self.generate_result_fn.is_some() => 1,
             None => self.router.decide_budget(&tap_signal.prediction),
         }
         .max(1);
@@ -729,15 +788,36 @@ impl SomaRuntimeServer {
         // Execute candidate generation callbacks outside any locks.
         let mut raw_candidates = Vec::with_capacity(budget);
         for idx in 0..budget {
-            raw_candidates.push((self.generate_fn)(&prompt, idx));
+            let text = if let Some(ref fgen) = self.generate_result_fn {
+                let proxy_req = ProxyChatRequest {
+                    messages: raw_messages.clone(),
+                    craft_hashes: routed_hashes.clone(),
+                    candidate_idx: idx,
+                    temperature: caller_temperature,
+                    max_tokens: caller_max_tokens,
+                };
+                fgen(&proxy_req)
+                    .map_err(|e| HttpError::BadGateway(format!("upstream generation failed: {e}")))?
+            } else {
+                (self.generate_fn)(&prompt, idx)
+            };
+            raw_candidates.push(text);
         }
+
+        // Compute candidate embeddings before acquiring the `tap` mutex (G12).
+        let cand_vecs: Vec<(String, Vec<f32>)> = raw_candidates
+            .into_iter()
+            .map(|cand_text| {
+                let cand_vec = deterministic_embed(&format!("{prompt}\n{cand_text}"), dim);
+                (cand_text, cand_vec)
+            })
+            .collect();
 
         let scored: Vec<(String, crate::critic::CriticPrediction)> = {
             let mut tap = self.tap.lock().unwrap_or_else(|p| p.into_inner());
-            raw_candidates
+            cand_vecs
                 .into_iter()
-                .map(|cand_text| {
-                    let cand_vec = deterministic_embed(&format!("{prompt}\n{cand_text}"), dim);
+                .map(|(cand_text, cand_vec)| {
                     let sig = tap.on_hidden_state(&cand_vec);
                     (cand_text, sig.prediction)
                 })
@@ -1092,6 +1172,7 @@ impl SomaRuntimeServer {
 enum HttpError {
     BadRequest(String),
     NotFound(String),
+    BadGateway(String),
     Internal(String),
 }
 
