@@ -615,6 +615,9 @@ fn restore_snapshot_buffers(state: &[f32], weights: &mut [f32], momentum: &mut [
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+static SNAPSHOT_DISPATCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 fn restore_snapshot_parallel(state: &[f32], weights: &mut [f32], momentum: &mut [f32]) -> bool {
     use std::{cell::Cell, sync::OnceLock, thread};
 
@@ -628,8 +631,12 @@ fn restore_snapshot_parallel(state: &[f32], weights: &mut [f32], momentum: &mut 
     if state.len() < MIN_FLOATS {
         return false;
     }
+    // Keep at most one caller using the pool. Concurrent or reentrant calls copy serially.
+    let Ok(_dispatch) = SNAPSHOT_DISPATCH.try_lock() else {
+        return false;
+    };
     let Some(pool) = POOL.get_or_init(|| {
-        if thread::available_parallelism().ok()?.get() < WORKERS {
+        if thread::available_parallelism().ok()?.get() <= WORKERS {
             return None;
         }
         rayon::ThreadPoolBuilder::new().num_threads(WORKERS).build().ok()
@@ -639,32 +646,46 @@ fn restore_snapshot_parallel(state: &[f32], weights: &mut [f32], momentum: &mut 
 
     // Reverse the same block sequence on alternate calls to reuse recently touched cache lines.
     let reverse = REVERSE.with(|direction| direction.replace(!direction.get()));
-    let chunk = state.len().div_ceil(WORKERS);
-    pool.scope(|scope| {
-        for ((state, weights), momentum) in state
-            .chunks(chunk)
-            .zip(weights.chunks_mut(chunk))
-            .zip(momentum.chunks_mut(chunk))
-        {
-            scope.spawn(move |_| restore_snapshot_partition(state, weights, momentum, reverse));
-        }
+    restore_snapshot_queue(state, weights, momentum, reverse, |drain| {
+        pool.in_place_scope(|scope| {
+            for _ in 0..WORKERS {
+                scope.spawn(move |_| drain());
+            }
+            drain();
+        });
     });
     true
 }
 
 #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")))]
-fn restore_snapshot_partition(state: &[f32], weights: &mut [f32], momentum: &mut [f32], reverse: bool) {
+fn restore_snapshot_queue(
+    state: &[f32],
+    weights: &mut [f32],
+    momentum: &mut [f32],
+    reverse: bool,
+    dispatch: impl FnOnce(&(dyn Fn() + Sync)),
+) {
+    use std::sync::Mutex;
+
     const BLOCK_FLOATS: usize = 64 * 1024 / size_of::<f32>();
-    let blocks = state
-        .chunks(BLOCK_FLOATS)
-        .zip(weights.chunks_mut(BLOCK_FLOATS))
-        .zip(momentum.chunks_mut(BLOCK_FLOATS));
-    let restore = |((state, weights), momentum)| restore_snapshot_block(state, weights, momentum);
-    if reverse {
-        blocks.rev().for_each(restore);
-    } else {
-        blocks.for_each(restore);
-    }
+    let blocks = Mutex::new(
+        state
+            .chunks(BLOCK_FLOATS)
+            .zip(weights.chunks_mut(BLOCK_FLOATS))
+            .zip(momentum.chunks_mut(BLOCK_FLOATS)),
+    );
+    dispatch(&|| loop {
+        let block = {
+            let mut blocks = blocks.lock().unwrap_or_else(|error| error.into_inner());
+            if reverse {
+                blocks.next_back()
+            } else {
+                blocks.next()
+            }
+        };
+        let Some(((state, weights), momentum)) = block else { break };
+        restore_snapshot_block(state, weights, momentum);
+    });
 }
 
 fn restore_snapshot_block(state: &[f32], weights: &mut [f32], momentum: &mut [f32]) {
@@ -1167,11 +1188,48 @@ mod tests {
             {
                 momentum[0] = 1.75;
                 momentum[momentum.len() - 1] = -1.75;
-                restore_snapshot_partition(state, weights, momentum, reverse);
+                restore_snapshot_queue(state, weights, momentum, reverse, |drain| drain());
             }
             assert!(weights.iter().zip(&state).all(|(a, b)| a.to_bits() == b.to_bits()));
             assert!(momentum.iter().all(|m| m.to_bits() == 0));
         }
+    }
+
+    #[test]
+    fn concurrent_snapshot_queues_restore_disjoint_uneven_buffers() {
+        use std::{sync::Barrier, thread};
+
+        let start = Barrier::new(2);
+        thread::scope(|scope| {
+            for reverse in [false, true] {
+                let start = &start;
+                scope.spawn(move || {
+                    let len = 17 * 64 * 1024 / size_of::<f32>() + 7;
+                    let value = if reverse { 1.25 } else { -1.75 };
+                    let state: Vec<f32> = [-0.0, f32::from_bits(1), value]
+                        .into_iter()
+                        .cycle()
+                        .take(len)
+                        .collect();
+                    let mut weights = vec![3.25; len];
+                    let mut momentum = vec![-1.75; len];
+                    momentum[0] = -0.0;
+
+                    start.wait();
+                    restore_snapshot_queue(&state, &mut weights, &mut momentum, reverse, |drain| {
+                        thread::scope(|scope| {
+                            for _ in 0..3 {
+                                scope.spawn(drain);
+                            }
+                            drain();
+                        });
+                    });
+
+                    assert!(weights.iter().zip(&state).all(|(a, b)| a.to_bits() == b.to_bits()));
+                    assert!(momentum.iter().all(|m| m.to_bits() == 0));
+                });
+            }
+        });
     }
 
     #[test]
