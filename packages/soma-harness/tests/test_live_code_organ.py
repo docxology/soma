@@ -230,11 +230,14 @@ def test_mount_and_serve_real_soma_core_holographic_organ(tmp_path: Path) -> Non
         assert status == 200
         assert plain_resp["soma"]["holographic_hits"] == []
 
-        # 4. GET /v1/soma/audit passes 100% on the bundle with the mounted holographic organ.
+        # 4. The audit passes with only the expected warning for the local self-attestation.
         status, audit = _http_json(f"{base_url}/v1/soma/audit", method="GET")
         assert status == 200
         assert audit["passed"] is True
         assert audit["critical_failures"] == 0
         assert len(audit["findings"]) > 0
-        assert all(f["passed"] is True for f in audit["findings"])
+        failures = [f for f in audit["findings"] if f["passed"] is not True]
+        assert [(f["check_id"], f["severity"]) for f in failures] == [
+            ("bundle.receipt_signatures", "warning")
+        ], failures
         assert any("soma-core-holo" in f["check_id"] for f in audit["findings"])
