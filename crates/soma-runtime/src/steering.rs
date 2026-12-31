@@ -2,7 +2,7 @@
 //! Zero-LoRA Residual Steering (`SteeringSkill`, `SteeringInjector`) and
 //! Fast-Weight Snapshot Pager (`FastWeightSnapshot`, `FastWeightSnapshotPager`).
 //!
-//! Pure Rust implementation with zero extra crate dependencies:
+//! Pure Rust implementation:
 //! - [`SteeringSkill`]: rank-`r` residual steering organ (`steering.basis` and
 //!   `steering.weights`) serialized/loaded zero-copy via `memmap2` + `safetensors`.
 //! - [`SteeringInjector`]: keeps 20+ resident skills isolated with zero weight
@@ -33,6 +33,7 @@ pub const TENSOR_STEERING_WEIGHTS: &str = "steering.weights";
 pub const TENSOR_SNAPSHOT_STATE_MATRIX: &str = "snapshot.state_matrix";
 
 const STACK_DIM_CAP: usize = 2048;
+const PARALLEL_SNAPSHOT_MIN_FLOATS: usize = 256 * 1024;
 static TMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Rank-`r` zero-LoRA residual steering skill organ.
@@ -565,11 +566,18 @@ impl FastWeightSnapshot {
         }
 
         let t0 = Instant::now();
-        cortex.fast_weights.copy_from_slice(&self.state_matrix);
-        // Zero `momentum` via write_bytes (IEEE-754 +0.0_f32 is all-zero bits) so debug
-        // builds lower directly to memset in sub-100us latency.
-        unsafe {
-            std::ptr::write_bytes(cortex.momentum.as_mut_ptr(), 0, expected);
+        let (weights, momentum) = (&mut cortex.fast_weights, &mut cortex.momentum);
+        let mut copy_weights = || weights.copy_from_slice(&self.state_matrix);
+        let mut clear_momentum = || {
+            // SAFETY: the slice covers initialized f32 values, and all-zero bits are +0.0.
+            unsafe { std::ptr::write_bytes(momentum.as_mut_ptr(), 0, momentum.len()) }
+        };
+        if expected >= PARALLEL_SNAPSHOT_MIN_FLOATS {
+            // Copy and clear independently, then complete both before returning the restored state.
+            rayon::join(copy_weights, clear_momentum);
+        } else {
+            copy_weights();
+            clear_momentum();
         }
         cortex.updates_applied = 0;
         Ok(t0.elapsed().as_micros() as u64)
@@ -1028,6 +1036,10 @@ mod tests {
             median_swap_us < 200,
             "FastWeightSnapshot median swap latency {median_swap_us} us exceeded 200 us budget (samples={swap_us:?})"
         );
+        // Public buffers can change even when the same skill is active and no update was counted.
+        target_cortex.fast_weights[0] = 3.25;
+        target_cortex.momentum[dim * dim - 1] = -1.75;
+        pager.swap_to_skill("coder_skill", &mut target_cortex).unwrap();
         assert_eq!(pager.active_skill(), Some("coder_skill"));
         assert_eq!(target_cortex.updates_applied, 0);
         assert!(target_cortex.momentum.iter().all(|&m| m == 0.0));
