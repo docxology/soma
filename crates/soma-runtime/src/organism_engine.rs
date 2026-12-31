@@ -1390,7 +1390,12 @@ mod tests {
         assert_eq!(tel.symbolic_metrics.inline_handbook_calls, 1);
         assert_eq!(tel.symbolic_metrics.implicit_interceptions, 1);
         assert_eq!(tel.symbolic_metrics.errors_prevented, 1);
-        assert!(tel.symbolic_metrics.mean_latency_us < 50.0);
+        let latency_budget_us = if cfg!(debug_assertions) { 500.0 } else { 50.0 };
+        assert!(
+            tel.symbolic_metrics.mean_latency_us < latency_budget_us,
+            "mean symbolic latency {:.2} us exceeded {latency_budget_us:.0} us budget",
+            tel.symbolic_metrics.mean_latency_us
+        );
 
         // 6. Verify with_competence_router_weights builder wires trained weights.
         let trained = CompetenceRouterWeights {
