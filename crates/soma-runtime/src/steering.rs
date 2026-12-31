@@ -606,6 +606,68 @@ fn restore_snapshot_buffers(state: &[f32], weights: &mut [f32], momentum: &mut [
         return;
     }
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+    if restore_snapshot_parallel(state, weights, momentum) {
+        return;
+    }
+
+    restore_snapshot_block(state, weights, momentum);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+fn restore_snapshot_parallel(state: &[f32], weights: &mut [f32], momentum: &mut [f32]) -> bool {
+    use std::{cell::Cell, sync::OnceLock, thread};
+
+    const WORKERS: usize = 3;
+    const MIN_FLOATS: usize = 1024 * 1024;
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    thread_local! {
+        static REVERSE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    if state.len() < MIN_FLOATS {
+        return false;
+    }
+    let Some(pool) = POOL.get_or_init(|| {
+        if thread::available_parallelism().ok()?.get() < WORKERS {
+            return None;
+        }
+        rayon::ThreadPoolBuilder::new().num_threads(WORKERS).build().ok()
+    }) else {
+        return false;
+    };
+
+    // Reverse the same block sequence on alternate calls to reuse recently touched cache lines.
+    let reverse = REVERSE.with(|direction| direction.replace(!direction.get()));
+    let chunk = state.len().div_ceil(WORKERS);
+    pool.scope(|scope| {
+        for ((state, weights), momentum) in state
+            .chunks(chunk)
+            .zip(weights.chunks_mut(chunk))
+            .zip(momentum.chunks_mut(chunk))
+        {
+            scope.spawn(move |_| restore_snapshot_partition(state, weights, momentum, reverse));
+        }
+    });
+    true
+}
+
+#[cfg(any(test, all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")))]
+fn restore_snapshot_partition(state: &[f32], weights: &mut [f32], momentum: &mut [f32], reverse: bool) {
+    const BLOCK_FLOATS: usize = 64 * 1024 / size_of::<f32>();
+    let blocks = state
+        .chunks(BLOCK_FLOATS)
+        .zip(weights.chunks_mut(BLOCK_FLOATS))
+        .zip(momentum.chunks_mut(BLOCK_FLOATS));
+    let restore = |((state, weights), momentum)| restore_snapshot_block(state, weights, momentum);
+    if reverse {
+        blocks.rev().for_each(restore);
+    } else {
+        blocks.for_each(restore);
+    }
+}
+
+fn restore_snapshot_block(state: &[f32], weights: &mut [f32], momentum: &mut [f32]) {
     weights.copy_from_slice(state);
     // SAFETY: the slice contains initialized f32 values, and all-zero bits are +0.0.
     unsafe { std::ptr::write_bytes(momentum.as_mut_ptr(), 0, momentum.len()) }
@@ -1083,6 +1145,33 @@ mod tests {
         }
         let actual_modulated = target_cortex.modulate(&probe);
         assert_eq!(actual_modulated, expected_modulated);
+    }
+
+    #[test]
+    fn snapshot_partition_restores_every_bit_in_both_directions() {
+        let len = 3 * (2 * 64 * 1024 / size_of::<f32>() + 1) + 1;
+        let state: Vec<f32> = [-0.0, f32::from_bits(1), -1.75, 3.25]
+            .into_iter()
+            .cycle()
+            .take(len)
+            .collect();
+        let chunk = len.div_ceil(3);
+
+        for reverse in [false, true] {
+            let mut weights = vec![0.0; len];
+            let mut momentum = vec![-0.0; len];
+            for ((state, weights), momentum) in state
+                .chunks(chunk)
+                .zip(weights.chunks_mut(chunk))
+                .zip(momentum.chunks_mut(chunk))
+            {
+                momentum[0] = 1.75;
+                momentum[momentum.len() - 1] = -1.75;
+                restore_snapshot_partition(state, weights, momentum, reverse);
+            }
+            assert!(weights.iter().zip(&state).all(|(a, b)| a.to_bits() == b.to_bits()));
+            assert!(momentum.iter().all(|m| m.to_bits() == 0));
+        }
     }
 
     #[test]
