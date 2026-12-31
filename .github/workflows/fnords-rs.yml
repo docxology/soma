@@ -21,6 +21,15 @@ jobs:
       - name: Tests
         run: cargo test -p fnords-rs
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check default targets
+        run: cargo check --locked -p fnords-rs --all-targets
+      - name: Test REAP shard reads
+        run: cargo test --locked -p fnords-rs --test reap
+
   mlx-macos:
     # The `mlx` feature on Apple Silicon with Metal (the hosted macOS runners have a Metal
     # device), and Python vs Rust parity for teacher_dump, DWQ, LoRA and the gates.

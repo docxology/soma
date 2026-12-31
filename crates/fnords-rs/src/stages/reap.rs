@@ -19,6 +19,7 @@ use safetensors::{SafeTensors, View};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -123,6 +124,15 @@ struct Lazy<'a> {
     rows: Option<(&'a [usize], usize)>,
 }
 
+impl Lazy<'_> {
+    fn read_exact_at(&self, out: &mut [u8], offset: u64) -> io::Result<()> {
+        // serialize_to_file reads the views sequentially from this shard's private handle.
+        let mut file = self.file;
+        file.seek(SeekFrom::Start(offset))?;
+        file.read_exact(out)
+    }
+}
+
 impl safetensors::View for Lazy<'_> {
     fn dtype(&self) -> safetensors::Dtype {
         self.dtype
@@ -131,11 +141,13 @@ impl safetensors::View for Lazy<'_> {
         &self.shape
     }
     fn data(&self) -> Cow<'_, [u8]> {
-        use std::os::unix::fs::FileExt;
         let mut d = vec![0u8; self.data_len()];
         let read = match self.rows {
-            Some((keep, row)) => keep.iter().zip(d.chunks_exact_mut(row.max(1))).try_for_each(|(&i, out)| self.file.read_exact_at(out, self.offset + (i * row) as u64)),
-            None => self.file.read_exact_at(&mut d, self.offset),
+            Some((keep, row)) => keep
+                .iter()
+                .zip(d.chunks_exact_mut(row.max(1)))
+                .try_for_each(|(&i, out)| self.read_exact_at(out, self.offset + (i * row) as u64)),
+            None => self.read_exact_at(&mut d, self.offset),
         };
         // `View::data` cannot return an error; a short read here means the source changed under us.
         read.expect("reap_prune: reading the source model failed");
