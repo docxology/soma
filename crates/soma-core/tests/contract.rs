@@ -149,3 +149,30 @@ fn sign_test_matches_python() {
     let v = vectors().into_iter().find(|(n, _)| n == "v02-receipt-paired").unwrap().1;
     assert_eq!(v.at(&["doc", "gate", "paired", "p_value"]).unwrap().num().unwrap(), sign_test_p(2, 1));
 }
+
+#[test]
+fn bundled_schemas_match_python_package() {
+    // The crate vendors the schemas under `schemas/` so `cargo package` archives
+    // are self-contained. When tested inside the workspace, check that every
+    // embedded schema is byte-identical to the Python package's canonical copy.
+    let canonical = pkg().join("soma_contract").join("schemas");
+    if !canonical.is_dir() {
+        return;
+    }
+    for (ver, kind) in contract::SCHEMAS {
+        let relative = if *ver == "0.1" {
+            format!("{kind}.schema.json")
+        } else {
+            format!("v{ver}/{kind}.schema.json")
+        };
+        let expected =
+            parse_json(&std::fs::read_to_string(canonical.join(&relative)).unwrap()).unwrap();
+        assert_eq!(
+            contract::schema(ver, kind).unwrap(),
+            expected,
+            "vendored schema crates/soma-core/schemas/{relative} drifted from packages/soma-contract"
+        );
+        let vendored = Path::new(env!("CARGO_MANIFEST_DIR")).join("schemas").join(&relative);
+        assert!(vendored.is_file(), "missing vendored schema {relative}");
+    }
+}

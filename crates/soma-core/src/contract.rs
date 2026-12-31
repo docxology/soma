@@ -7,6 +7,11 @@
 //!
 //! The schema reader covers the keywords the contract's schemas use and refuses
 //! any other, so a schema change that this side cannot follow fails its tests.
+//!
+//! The schema files are vendored under `crates/soma-core/schemas/` (copied from
+//! `packages/soma-contract/soma_contract/schemas/`) so the crate archive built by
+//! `cargo package` contains every `include_str!` input; the workspace contract
+//! test checks the vendored copies still match the Python package.
 
 use crate::pattern::Pattern;
 use crate::value::{parse_json, Value};
@@ -29,7 +34,7 @@ macro_rules! schemas {
     ($($v:literal, $k:literal, $f:literal;)*) => {
         fn schema_text(version: &str, kind: &str) -> Option<&'static str> {
             match (version, kind) {
-                $(($v, $k) => Some(include_str!(concat!("../../../packages/soma-contract/soma_contract/schemas/", $f))),)*
+                $(($v, $k) => Some(include_str!(concat!("../schemas/", $f))),)*
                 _ => None,
             }
         }
