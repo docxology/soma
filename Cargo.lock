@@ -1591,7 +1591,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "memmap2",
- "rayon",
  "safetensors",
  "serde",
  "serde_json",

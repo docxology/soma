@@ -2,7 +2,6 @@
 //! Zero-LoRA Residual Steering (`SteeringSkill`, `SteeringInjector`) and
 //! Fast-Weight Snapshot Pager (`FastWeightSnapshot`, `FastWeightSnapshotPager`).
 //!
-//! Pure Rust implementation:
 //! - [`SteeringSkill`]: rank-`r` residual steering organ (`steering.basis` and
 //!   `steering.weights`) serialized/loaded zero-copy via `memmap2` + `safetensors`.
 //! - [`SteeringInjector`]: keeps 20+ resident skills isolated with zero weight
@@ -13,6 +12,8 @@
 //!   (`snapshot.state_matrix`) that swap directly into [`TitansFastWeightCortex`].
 
 use std::collections::{HashMap, VecDeque};
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+use std::ffi::{c_int, c_long, c_ulong};
 use std::fs::{self, File};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,8 +34,23 @@ pub const TENSOR_STEERING_WEIGHTS: &str = "steering.weights";
 pub const TENSOR_SNAPSHOT_STATE_MATRIX: &str = "snapshot.state_matrix";
 
 const STACK_DIM_CAP: usize = 2048;
-const PARALLEL_SNAPSHOT_MIN_FLOATS: usize = 256 * 1024;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const ACCELERATE_SNAPSHOT_MIN_FLOATS: usize = 256 * 1024;
 static TMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[link(name = "Accelerate", kind = "framework")]
+unsafe extern "C" {
+    fn cblas_scopy(
+        count: c_int,
+        source: *const f32,
+        source_stride: c_int,
+        destination: *mut f32,
+        destination_stride: c_int,
+    );
+    #[link_name = "vDSP_vclr"]
+    fn vdsp_vclr(destination: *mut f32, stride: c_long, count: c_ulong);
+}
 
 /// Rank-`r` zero-LoRA residual steering skill organ.
 ///
@@ -566,22 +582,33 @@ impl FastWeightSnapshot {
         }
 
         let t0 = Instant::now();
-        let (weights, momentum) = (&mut cortex.fast_weights, &mut cortex.momentum);
-        let mut copy_weights = || weights.copy_from_slice(&self.state_matrix);
-        let mut clear_momentum = || {
-            // SAFETY: the slice covers initialized f32 values, and all-zero bits are +0.0.
-            unsafe { std::ptr::write_bytes(momentum.as_mut_ptr(), 0, momentum.len()) }
-        };
-        if expected >= PARALLEL_SNAPSHOT_MIN_FLOATS {
-            // Copy and clear independently, then complete both before returning the restored state.
-            rayon::join(copy_weights, clear_momentum);
-        } else {
-            copy_weights();
-            clear_momentum();
-        }
+        restore_snapshot_buffers(
+            &self.state_matrix,
+            &mut cortex.fast_weights,
+            &mut cortex.momentum,
+        );
         cortex.updates_applied = 0;
         Ok(t0.elapsed().as_micros() as u64)
     }
+}
+
+fn restore_snapshot_buffers(state: &[f32], weights: &mut [f32], momentum: &mut [f32]) {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if (ACCELERATE_SNAPSHOT_MIN_FLOATS..=c_int::MAX as usize).contains(&state.len()) {
+        assert_eq!(weights.len(), state.len());
+        assert_eq!(momentum.len(), state.len());
+        // SAFETY: the three slices are initialized and disjoint. Their lengths match,
+        // the element count fits both C types, and both calls complete synchronously.
+        unsafe {
+            cblas_scopy(state.len() as c_int, state.as_ptr(), 1, weights.as_mut_ptr(), 1);
+            vdsp_vclr(momentum.as_mut_ptr(), 1, momentum.len() as c_ulong);
+        }
+        return;
+    }
+
+    weights.copy_from_slice(state);
+    // SAFETY: the slice contains initialized f32 values, and all-zero bits are +0.0.
+    unsafe { std::ptr::write_bytes(momentum.as_mut_ptr(), 0, momentum.len()) }
 }
 
 /// Bounded LRU pager for [`FastWeightSnapshot`] states keyed by `skill_id`.
@@ -995,6 +1022,7 @@ mod tests {
         let val: Vec<f32> = (0..dim).map(|i| ((i % 19) as f32 - 9.0) * 0.03).collect();
         assert!(source_cortex.update_from_surprise(&key, &val, 0.9));
         assert!(source_cortex.update_from_surprise(&key, &val, 0.8));
+        source_cortex.fast_weights[0] = -0.0;
 
         let probe: Vec<f32> = (0..dim).map(|i| ((i % 23) as f32 - 11.0) * 0.04).collect();
         let expected_modulated = source_cortex.modulate(&probe);
@@ -1038,11 +1066,12 @@ mod tests {
         );
         // Public buffers can change even when the same skill is active and no update was counted.
         target_cortex.fast_weights[0] = 3.25;
+        target_cortex.momentum[0] = -0.0;
         target_cortex.momentum[dim * dim - 1] = -1.75;
         pager.swap_to_skill("coder_skill", &mut target_cortex).unwrap();
         assert_eq!(pager.active_skill(), Some("coder_skill"));
         assert_eq!(target_cortex.updates_applied, 0);
-        assert!(target_cortex.momentum.iter().all(|&m| m == 0.0));
+        assert!(target_cortex.momentum.iter().all(|m| m.to_bits() == 0));
 
         // Bit-exact matrix match and identical associative modulation.
         for (a, b) in source_cortex
