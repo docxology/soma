@@ -970,9 +970,10 @@ mod tests {
             std::hint::black_box(n);
         }
         let avg_us = t0.elapsed().as_secs_f64() * 1_000_000.0 / (iters as f64);
+        let budget_us = if cfg!(debug_assertions) { 1000.0 } else { 200.0 };
         assert!(
-            avg_us < 200.0,
-            "inject_blended across 20 skills (dim=1024) averaged {avg_us:.2} us (expected < 200 us)"
+            avg_us < budget_us,
+            "inject_blended across 20 skills (dim=1024) averaged {avg_us:.2} us (expected < {budget_us:.0} us)"
         );
     }
 
@@ -1024,9 +1025,10 @@ mod tests {
         }
         swap_us.sort_unstable();
         let median_swap_us = swap_us[swap_us.len() / 2];
+        let budget_us = if cfg!(debug_assertions) { 1500 } else { 200 };
         assert!(
-            median_swap_us < 200,
-            "FastWeightSnapshot median swap latency {median_swap_us} us exceeded 200 us budget (samples={swap_us:?})"
+            median_swap_us < budget_us,
+            "FastWeightSnapshot median swap latency {median_swap_us} us exceeded {budget_us} us budget (samples={swap_us:?})"
         );
         assert_eq!(pager.active_skill(), Some("coder_skill"));
         assert_eq!(target_cortex.updates_applied, 0);

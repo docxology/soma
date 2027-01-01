@@ -36,15 +36,19 @@ fn log_softmax(x: &Array) -> R<Array> {
     x.subtract(x.logsumexp_axis(-1, true)?)
 }
 
-/// Sum over real tokens of KL(teacher || student) over the teacher's top-k ids.
+/// Sum over real tokens of T² * KL(teacher_topk || student_full_vocab).
 pub fn distill_sum(logits: &Array, t_logits: &Array, ids: &Array, mask: &Array, temperature: f32) -> R<Array> {
+    if !temperature.is_finite() || temperature <= 0.0 {
+        return Err(Exception::custom("temperature must be a finite positive number"));
+    }
     let s = Array::from_f32(1.0 / temperature);
-    let sel = take_along_axis(logits, ids, -1)?.as_dtype(Dtype::Float32)?.multiply(&s)?;
+    let student = logits.as_dtype(Dtype::Float32)?.multiply(&s)?;
     let tgt = t_logits.as_dtype(Dtype::Float32)?.multiply(&s)?;
-    let lq = log_softmax(&sel)?;
+    // Include student probability mass outside the teacher's top-k in the normalizer.
+    let lq = take_along_axis(&student, ids, -1)?.subtract(student.logsumexp_axis(-1, true)?)?;
     let lp = log_softmax(&tgt)?;
     let kl = lp.exp()?.multiply(lp.subtract(lq)?)?.sum_axis(-1, false)?;
-    kl.multiply(mask)?.sum(false)
+    kl.multiply(Array::from_f32(temperature * temperature))?.multiply(mask)?.sum(false)
 }
 
 /// Sum over real tokens of next-token cross-entropy.

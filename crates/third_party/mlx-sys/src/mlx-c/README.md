@@ -28,7 +28,7 @@ cmake --build build -j
 ```
 
 From the `build/` directory, you can run an [example](examples/example.c)
-that uses MLX C with `./example`.
+that uses MLX C with `./examples/example`.
 
 ## Contributing
 

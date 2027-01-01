@@ -19,7 +19,7 @@ pub fn log_softmax(x: &Array) -> std::result::Result<Array, Exception> {
     x.subtract(x.logsumexp_axis(-1, true)?)
 }
 
-/// KL(teacher || student) over the teacher's top-k ids, averaged over real tokens.
+/// T² * KL(teacher_topk || student_full_vocab), averaged over real tokens.
 /// `ops.distill_loss` / the loss inside `dwq_quantize`.
 pub fn distill_loss(logits: &Array, t_logits: &Array, ids: &Array, mask: &Array, temperature: f32) -> std::result::Result<Array, Exception> {
     chunk::distill_sum(logits, t_logits, ids, mask, temperature)?.divide(mask.sum(false)?)
@@ -259,23 +259,36 @@ mod tests {
         let mask = b.mask();
         assert_eq!(mask.as_slice::<f32>(), &[1.0, 1.0, 1.0, 1.0, 0.0, 0.0]);
 
-        // vocab 5, k = 2: the teacher's ids are [0, 1] at every position.
+        // vocab 5, k = 2: the teacher's ids are [0, 3] at every position.
         let lv: Vec<f32> = (0..30).map(|i| (i % 7) as f32 * 0.3).collect();
         let logits = Array::from_slice(&lv, &[2, 3, 5]);
-        let ids = Array::from_slice(&[0u32, 1].repeat(6), &[2, 3, 2]);
+        let ids = Array::from_slice(&[0u32, 3].repeat(6), &[2, 3, 2]);
         let t = Array::from_slice(&[1.0f32, 0.0].repeat(6), &[2, 3, 2]);
         let loss = distill_loss(&logits, &t, &ids, &mask, 1.0).unwrap().item::<f32>();
         let lp = ln_softmax(&[1.0, 0.0]);
         let mut sum = 0.0;
         for (r, c) in [(0, 0), (0, 1), (0, 2), (1, 0)] {
             let at = (r * 3 + c) * 5;
-            let lq = ln_softmax(&[lv[at] as f64, lv[at + 1] as f64]);
-            sum += lp.iter().zip(&lq).map(|(p, q)| p.exp() * (p - q)).sum::<f64>();
+            let lq = ln_softmax(&lv[at..at + 5].iter().map(|&x| f64::from(x)).collect::<Vec<_>>());
+            sum += lp.iter().zip([lq[0], lq[3]]).map(|(p, q)| p.exp() * (p - q)).sum::<f64>();
         }
         assert!((loss as f64 - sum / 4.0).abs() < 1e-5, "{loss} vs {}", sum / 4.0);
 
-        // a student that equals the teacher on the top-k has zero loss
-        let same = Array::from_slice(&[1.0f32, 0.0, -3.0, -3.0, -3.0].repeat(6), &[2, 3, 5]);
+        // Matching the teacher with all probability mass on its support gives zero loss.
+        let inf = f32::NEG_INFINITY;
+        let same = Array::from_slice(&[1.0, inf, inf, 0.0, inf].repeat(6), &[2, 3, 5]);
         assert!(distill_loss(&same, &t, &ids, &mask, 2.0).unwrap().item::<f32>().abs() < 1e-6);
+    }
+
+    #[test]
+    fn distill_loss_scales_full_vocab_kl_by_temperature_squared() {
+        let logits = Array::from_slice(&[0.0f32; 4], &[1, 4]);
+        let t = Array::from_slice(&[0.0f32; 2], &[1, 2]);
+        let ids = Array::from_slice(&[0u32, 2], &[1, 2]);
+        let mask = Array::from_slice(&[1.0f32], &[1]);
+
+        // The teacher assigns 1/2 to each selected id; the student assigns 1/4.
+        let loss = distill_loss(&logits, &t, &ids, &mask, 2.0).unwrap().item::<f32>();
+        assert!((loss - 4.0 * std::f32::consts::LN_2).abs() < 1e-6);
     }
 }
