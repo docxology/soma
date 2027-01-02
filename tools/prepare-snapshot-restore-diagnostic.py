@@ -25,31 +25,30 @@ original = kernel(subprocess.check_output(["git", "show", f"{BASE}:{SOURCE}"], t
 candidate = kernel(Path(SOURCE).read_text())
 copy = "    weights.copy_from_slice(state);"
 clear = "    unsafe { std::ptr::write_bytes(momentum.as_mut_ptr(), 0, momentum.len()) }"
+safety = "    // SAFETY: the slice contains initialized f32 values, and all-zero bits are +0.0."
+fused = replace_once(
+    candidate,
+    f"{copy}\n{safety}\n{clear}",
+    "    super::fused_cached(state, weights, momentum);",
+)
 
-# The queue drains synchronize streaming writes once per participant.
-def finish_streams(kernel: str) -> str:
-    return replace_once(
-        kernel,
-        "        if group[0].is_none() {\n            return;",
-        "        if group[0].is_none() {\n            unsafe { std::arch::x86_64::_mm_sfence() };\n            return;",
+
+def fixed_lanes(implementation: str) -> str:
+    start = implementation.index("    restore_snapshot_queue(state, weights, momentum, reverse,")
+    end = implementation.index("    true\n", start)
+    return (
+        implementation[:start]
+        + "    super::fixed_lanes(pool, state, weights, momentum, reverse, restore_snapshot_block);\n"
+        + implementation[end:]
     )
 
 
-stream_zero = finish_streams(replace_once(
-    candidate, clear, "    super::stream_zero(momentum);"
-))
-stream_both = replace_once(stream_zero, copy, "    super::stream_copy(state, weights);")
-clear_first = replace_once(
-    candidate,
-    f"{copy}\n    // SAFETY: the slice contains initialized f32 values, and all-zero bits are +0.0.\n{clear}",
-    f"    // SAFETY: the slice contains initialized f32 values, and all-zero bits are +0.0.\n{clear};\n{copy}",
-)
 modules = dict(
     original=original,
     candidate=candidate,
-    stream_clear=stream_zero,
-    stream_both=stream_both,
-    clear_first=clear_first,
+    fused=fused,
+    fixed=fixed_lanes(candidate),
+    fixed_fused=fixed_lanes(fused),
 )
 example = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(
     "crates/soma-runtime/examples/snapshot_restore_diagnostic.rs"

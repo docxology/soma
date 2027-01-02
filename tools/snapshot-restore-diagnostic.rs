@@ -1,59 +1,99 @@
 // Temporary diagnostic run. Do not include in the production PR diff.
 use soma_runtime::plasticity::TitansFastWeightCortex;
 use soma_runtime::steering::FastWeightSnapshot;
-use std::arch::x86_64::{_mm_loadu_ps, _mm_setzero_ps, _mm_stream_ps};
+use std::arch::x86_64::*;
 use std::hint::black_box;
+use std::sync::Mutex;
 use std::time::Instant;
 
 type Restore = fn(&[f32], &mut [f32], &mut [f32]) -> bool;
+type Block = fn(&[f32], &mut [f32], &mut [f32]);
 const STRATEGIES: [(&str, Restore); 5] = [
     ("main", original::restore_snapshot_parallel),
     ("two-64KiB", candidate::restore_snapshot_parallel),
-    ("stream-clear", stream_clear::restore_snapshot_parallel),
-    ("stream-both", stream_both::restore_snapshot_parallel),
-    ("clear-first", clear_first::restore_snapshot_parallel),
+    ("fused-cached", fused::restore_snapshot_parallel),
+    ("fixed-lanes", fixed::restore_snapshot_parallel),
+    ("fixed-fused", fixed_fused::restore_snapshot_parallel),
 ];
 const SAMPLES: usize = 20;
 const TRIALS: usize = 21;
 const LIMIT: f64 = 200.0;
 
-#[repr(C, align(64))]
-struct Line([f32; 16]);
-
-fn stream_zero(dst: &mut [f32]) {
-    // Line consists solely of initialized f32s and has no extra bytes.
-    let (head, lines, tail) = unsafe { dst.align_to_mut::<Line>() };
-    head.fill(0.0);
-    tail.fill(0.0);
-    // Each line is 64-byte aligned and each store writes 16 disjoint bytes.
-    unsafe {
-        let zero = _mm_setzero_ps();
-        for line in lines {
-            for offset in [0, 4, 8, 12] {
-                _mm_stream_ps(line.0.as_mut_ptr().add(offset), zero);
+fn fused_cached(source: &[f32], weights: &mut [f32], momentum: &mut [f32]) {
+    assert_eq!(source.len(), weights.len());
+    assert_eq!(source.len(), momentum.len());
+    if is_x86_feature_detected!("avx2") {
+        // The runtime feature check guarantees AVX2 is available.
+        unsafe { fused_avx2(source, weights, momentum) };
+    } else {
+        let end = source.len() / 4 * 4;
+        // SSE is baseline on x86_64. The loop accesses complete, disjoint vectors.
+        unsafe {
+            let zero = _mm_setzero_ps();
+            for index in (0..end).step_by(4) {
+                let value = _mm_loadu_ps(source.as_ptr().add(index));
+                _mm_storeu_ps(weights.as_mut_ptr().add(index), value);
+                _mm_storeu_ps(momentum.as_mut_ptr().add(index), zero);
             }
         }
+        weights[end..].copy_from_slice(&source[end..]);
+        momentum[end..].fill(0.0);
     }
 }
 
-fn stream_copy(src: &[f32], dst: &mut [f32]) {
-    assert_eq!(src.len(), dst.len());
-    // Line consists solely of initialized f32s and has no extra bytes.
-    let (head, lines, tail) = unsafe { dst.align_to_mut::<Line>() };
-    let (src_head, remainder) = src.split_at(head.len());
-    let (src_lines, src_tail) = remainder.split_at(lines.len() * 16);
-    head.copy_from_slice(src_head);
-    tail.copy_from_slice(src_tail);
-    // The source loads are in bounds and can be unaligned. Destination lines
-    // are 64-byte aligned and the queue fences before returning ownership.
+#[target_feature(enable = "avx2")]
+unsafe fn fused_avx2(source: &[f32], weights: &mut [f32], momentum: &mut [f32]) {
+    let end = source.len() / 8 * 8;
+    // Lengths were checked by the feature-dispatch wrapper. The loop accesses
+    // complete vectors in the three independent slices.
     unsafe {
-        for (source, line) in src_lines.chunks_exact(16).zip(lines) {
-            for offset in [0, 4, 8, 12] {
-                let value = _mm_loadu_ps(source.as_ptr().add(offset));
-                _mm_stream_ps(line.0.as_mut_ptr().add(offset), value);
-            }
+        let zero = _mm256_setzero_ps();
+        for index in (0..end).step_by(8) {
+            let value = _mm256_loadu_ps(source.as_ptr().add(index));
+            _mm256_storeu_ps(weights.as_mut_ptr().add(index), value);
+            _mm256_storeu_ps(momentum.as_mut_ptr().add(index), zero);
         }
     }
+    weights[end..].copy_from_slice(&source[end..]);
+    momentum[end..].fill(0.0);
+}
+
+fn fixed_lanes(
+    pool: &rayon::ThreadPool,
+    source: &[f32],
+    weights: &mut [f32],
+    momentum: &mut [f32],
+    reverse: bool,
+    restore: Block,
+) {
+    const BLOCK_FLOATS: usize = 64 * 1024 / size_of::<f32>();
+    let span = source.len().div_ceil(4).div_ceil(BLOCK_FLOATS) * BLOCK_FLOATS;
+    let mut partitions = source
+        .chunks(span)
+        .zip(weights.chunks_mut(span))
+        .zip(momentum.chunks_mut(span));
+    let run = |((source, weights), momentum): ((&[f32], &mut [f32]), &mut [f32])| {
+        let blocks = source
+            .chunks(BLOCK_FLOATS)
+            .zip(weights.chunks_mut(BLOCK_FLOATS))
+            .zip(momentum.chunks_mut(BLOCK_FLOATS));
+        let apply = |((source, weights), momentum)| restore(source, weights, momentum);
+        if reverse {
+            blocks.rev().for_each(apply);
+        } else {
+            blocks.for_each(apply);
+        }
+    };
+    let caller = partitions.next().unwrap();
+    let workers: [_; 3] = std::array::from_fn(|_| Mutex::new(partitions.next().unwrap()));
+    pool.in_place_scope(|scope| {
+        scope.spawn_broadcast(move |_, context| {
+            let mut lane = workers[context.index()].lock().unwrap();
+            let ((source, weights), momentum) = &mut *lane;
+            run(((*source, &mut **weights), &mut **momentum));
+        });
+        run(caller);
+    });
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -160,6 +200,7 @@ fn main() {
         std::env::consts::OS,
         std::env::consts::ARCH
     );
+    println!("avx2={}", is_x86_feature_detected!("avx2"));
     assert!(cpus >= 4, "production queue requires at least four CPUs");
     let directory = tempfile::TempDir::new().unwrap();
     let path = directory.path().join("fast_weight_snapshot.safetensors");
