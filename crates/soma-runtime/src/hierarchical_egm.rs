@@ -761,9 +761,10 @@ mod tests {
         let elapsed = t0.elapsed();
         assert_eq!(ranked[0].0, "elf_loader");
         assert!((ranked[0].1 - 1.0).abs() < 1e-5);
+        let budget_us = if cfg!(debug_assertions) { 5000 } else { 50 };
         assert!(
-            elapsed.as_micros() < 500,
-            "route_query took {:?} (expected < 50 us in release; fast in debug)",
+            elapsed.as_micros() < budget_us,
+            "route_query took {:?} (expected < {budget_us} us)",
             elapsed
         );
 
