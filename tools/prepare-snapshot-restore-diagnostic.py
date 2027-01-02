@@ -23,19 +23,34 @@ def replace_once(text: str, before: str, after: str) -> str:
 
 original = kernel(subprocess.check_output(["git", "show", f"{BASE}:{SOURCE}"], text=True))
 candidate = kernel(Path(SOURCE).read_text())
-four = replace_once(candidate, "let group: [_; 2]", "let group: [_; 4]")
-joint = replace_once(
-    candidate,
-    "    weights.copy_from_slice(state);\n"
-    "    // SAFETY: the slice contains initialized f32 values, and all-zero bits are +0.0.\n"
-    "    unsafe { std::ptr::write_bytes(momentum.as_mut_ptr(), 0, momentum.len()) }",
-    "    for ((weight, momentum), &value) in weights.iter_mut().zip(momentum).zip(state) {\n"
-    "        *weight = value;\n"
-    "        *momentum = 0.0;\n"
-    "    }",
+copy = "    weights.copy_from_slice(state);"
+zero = "    unsafe { std::ptr::write_bytes(momentum.as_mut_ptr(), 0, momentum.len()) }"
+comment = "    // SAFETY: the slice contains initialized f32 values, and all-zero bits are +0.0."
+clear_first = replace_once(
+    candidate, f"{copy}\n{comment}\n{zero}", f"{comment}\n{zero};\n{copy}"
 )
-cache_sized = replace_once(original, "64 * 1024 / size_of::<f32>()", "128 * 1024 / size_of::<f32>()")
-modules = dict(original=original, candidate=candidate, four=four, joint=joint, cache_sized=cache_sized)
+
+
+def copy_in_spans(kib: int) -> str:
+    return replace_once(
+        candidate,
+        copy,
+        f"    const COPY_FLOATS: usize = {kib} * 1024 / size_of::<f32>();\n"
+        "    for (destination, source) in weights.chunks_mut(COPY_FLOATS).zip(state.chunks(COPY_FLOATS)) {\n"
+        "        destination.copy_from_slice(source);\n"
+        "    }",
+    )
+
+
+small_blocks = replace_once(candidate, "64 * 1024 / size_of::<f32>()", "32 * 1024 / size_of::<f32>()")
+modules = dict(
+    original=original,
+    candidate=candidate,
+    copy8=copy_in_spans(8),
+    copy16=copy_in_spans(16),
+    small_blocks=small_blocks,
+    clear_first=clear_first,
+)
 example = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(
     "crates/soma-runtime/examples/snapshot_restore_diagnostic.rs"
 )
