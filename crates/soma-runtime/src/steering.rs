@@ -675,16 +675,24 @@ fn restore_snapshot_queue(
             .zip(momentum.chunks_mut(BLOCK_FLOATS)),
     );
     dispatch(&|| loop {
-        let block = {
+        // Claim adjacent blocks together to reduce lock handoffs while keeping
+        // enough work items for the caller and workers to share the restore.
+        let group: [_; 2] = {
             let mut blocks = blocks.lock().unwrap_or_else(|error| error.into_inner());
-            if reverse {
-                blocks.next_back()
-            } else {
-                blocks.next()
-            }
+            std::array::from_fn(|_| {
+                if reverse {
+                    blocks.next_back()
+                } else {
+                    blocks.next()
+                }
+            })
         };
-        let Some(((state, weights), momentum)) = block else { break };
-        restore_snapshot_block(state, weights, momentum);
+        if group[0].is_none() {
+            return;
+        }
+        for ((state, weights), momentum) in group.into_iter().flatten() {
+            restore_snapshot_block(state, weights, momentum);
+        }
     });
 }
 
