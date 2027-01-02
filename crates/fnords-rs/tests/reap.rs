@@ -65,7 +65,10 @@ fn prunes_router_and_experts_on_the_expert_axis() {
     assert_eq!(rows, keep0.iter().map(|&i| i as u8).collect::<Vec<_>>());
     assert!(t.data().chunks(2).all(|c| c[0] == 2));
     assert_eq!(st.tensor("model.layers.0.block_sparse_moe.router.layer.weight").unwrap().shape(), &[6, 2]);
-    assert_eq!(st.tensor("model.layers.1.self_attn.q_proj.weight").unwrap().shape(), &[4, 2]);
+    let unchanged = st.tensor("model.layers.1.self_attn.q_proj.weight").unwrap();
+    let (shape, data) = tensor(4, 8, 5);
+    assert_eq!(unchanged.shape(), shape.as_slice());
+    assert_eq!(unchanged.data(), data.as_slice());
     let cfg: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dst.join("config.json")).unwrap()).unwrap();
     assert_eq!(cfg["num_local_experts"], 6);
     assert!(dst.join("tokenizer.json").exists());

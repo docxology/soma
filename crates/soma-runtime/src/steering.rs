@@ -2,7 +2,6 @@
 //! Zero-LoRA Residual Steering (`SteeringSkill`, `SteeringInjector`) and
 //! Fast-Weight Snapshot Pager (`FastWeightSnapshot`, `FastWeightSnapshotPager`).
 //!
-//! Pure Rust implementation with zero extra crate dependencies:
 //! - [`SteeringSkill`]: rank-`r` residual steering organ (`steering.basis` and
 //!   `steering.weights`) serialized/loaded zero-copy via `memmap2` + `safetensors`.
 //! - [`SteeringInjector`]: keeps 20+ resident skills isolated with zero weight
@@ -13,6 +12,8 @@
 //!   (`snapshot.state_matrix`) that swap directly into [`TitansFastWeightCortex`].
 
 use std::collections::{HashMap, VecDeque};
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+use std::ffi::{c_int, c_long, c_ulong};
 use std::fs::{self, File};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,7 +34,23 @@ pub const TENSOR_STEERING_WEIGHTS: &str = "steering.weights";
 pub const TENSOR_SNAPSHOT_STATE_MATRIX: &str = "snapshot.state_matrix";
 
 const STACK_DIM_CAP: usize = 2048;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const ACCELERATE_SNAPSHOT_MIN_FLOATS: usize = 256 * 1024;
 static TMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[link(name = "Accelerate", kind = "framework")]
+unsafe extern "C" {
+    fn cblas_scopy(
+        count: c_int,
+        source: *const f32,
+        source_stride: c_int,
+        destination: *mut f32,
+        destination_stride: c_int,
+    );
+    #[link_name = "vDSP_vclr"]
+    fn vdsp_vclr(destination: *mut f32, stride: c_long, count: c_ulong);
+}
 
 /// Rank-`r` zero-LoRA residual steering skill organ.
 ///
@@ -565,15 +582,116 @@ impl FastWeightSnapshot {
         }
 
         let t0 = Instant::now();
-        cortex.fast_weights.copy_from_slice(&self.state_matrix);
-        // Zero `momentum` via write_bytes (IEEE-754 +0.0_f32 is all-zero bits) so debug
-        // builds lower directly to memset in sub-100us latency.
-        unsafe {
-            std::ptr::write_bytes(cortex.momentum.as_mut_ptr(), 0, expected);
-        }
+        restore_snapshot_buffers(
+            &self.state_matrix,
+            &mut cortex.fast_weights,
+            &mut cortex.momentum,
+        );
         cortex.updates_applied = 0;
         Ok(t0.elapsed().as_micros() as u64)
     }
+}
+
+fn restore_snapshot_buffers(state: &[f32], weights: &mut [f32], momentum: &mut [f32]) {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if (ACCELERATE_SNAPSHOT_MIN_FLOATS..=c_int::MAX as usize).contains(&state.len()) {
+        assert_eq!(weights.len(), state.len());
+        assert_eq!(momentum.len(), state.len());
+        // SAFETY: the three slices are initialized and disjoint. Their lengths match,
+        // the element count fits both C types, and both calls complete synchronously.
+        unsafe {
+            cblas_scopy(state.len() as c_int, state.as_ptr(), 1, weights.as_mut_ptr(), 1);
+            vdsp_vclr(momentum.as_mut_ptr(), 1, momentum.len() as c_ulong);
+        }
+        return;
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+    if restore_snapshot_parallel(state, weights, momentum) {
+        return;
+    }
+
+    restore_snapshot_block(state, weights, momentum);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+static SNAPSHOT_DISPATCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+fn restore_snapshot_parallel(state: &[f32], weights: &mut [f32], momentum: &mut [f32]) -> bool {
+    use std::{cell::Cell, sync::OnceLock, thread};
+
+    const WORKERS: usize = 3;
+    const MIN_FLOATS: usize = 1024 * 1024;
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    thread_local! {
+        static REVERSE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    if state.len() < MIN_FLOATS {
+        return false;
+    }
+    // Keep at most one caller using the pool. Concurrent or reentrant calls copy serially.
+    let Ok(_dispatch) = SNAPSHOT_DISPATCH.try_lock() else {
+        return false;
+    };
+    let Some(pool) = POOL.get_or_init(|| {
+        if thread::available_parallelism().ok()?.get() <= WORKERS {
+            return None;
+        }
+        rayon::ThreadPoolBuilder::new().num_threads(WORKERS).build().ok()
+    }) else {
+        return false;
+    };
+
+    // Reverse the same block sequence on alternate calls to reuse recently touched cache lines.
+    let reverse = REVERSE.with(|direction| direction.replace(!direction.get()));
+    restore_snapshot_queue(state, weights, momentum, reverse, |drain| {
+        pool.in_place_scope(|scope| {
+            for _ in 0..WORKERS {
+                scope.spawn(move |_| drain());
+            }
+            drain();
+        });
+    });
+    true
+}
+
+#[cfg(any(test, all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")))]
+fn restore_snapshot_queue(
+    state: &[f32],
+    weights: &mut [f32],
+    momentum: &mut [f32],
+    reverse: bool,
+    dispatch: impl FnOnce(&(dyn Fn() + Sync)),
+) {
+    use std::sync::Mutex;
+
+    const BLOCK_FLOATS: usize = 64 * 1024 / size_of::<f32>();
+    let blocks = Mutex::new(
+        state
+            .chunks(BLOCK_FLOATS)
+            .zip(weights.chunks_mut(BLOCK_FLOATS))
+            .zip(momentum.chunks_mut(BLOCK_FLOATS)),
+    );
+    dispatch(&|| loop {
+        let block = {
+            let mut blocks = blocks.lock().unwrap_or_else(|error| error.into_inner());
+            if reverse {
+                blocks.next_back()
+            } else {
+                blocks.next()
+            }
+        };
+        let Some(((state, weights), momentum)) = block else { break };
+        restore_snapshot_block(state, weights, momentum);
+    });
+}
+
+fn restore_snapshot_block(state: &[f32], weights: &mut [f32], momentum: &mut [f32]) {
+    weights.copy_from_slice(state);
+    // SAFETY: the slice contains initialized f32 values, and all-zero bits are +0.0.
+    unsafe { std::ptr::write_bytes(momentum.as_mut_ptr(), 0, momentum.len()) }
 }
 
 /// Bounded LRU pager for [`FastWeightSnapshot`] states keyed by `skill_id`.
@@ -988,6 +1106,7 @@ mod tests {
         let val: Vec<f32> = (0..dim).map(|i| ((i % 19) as f32 - 9.0) * 0.03).collect();
         assert!(source_cortex.update_from_surprise(&key, &val, 0.9));
         assert!(source_cortex.update_from_surprise(&key, &val, 0.8));
+        source_cortex.fast_weights[0] = -0.0;
 
         let probe: Vec<f32> = (0..dim).map(|i| ((i % 23) as f32 - 11.0) * 0.04).collect();
         let expected_modulated = source_cortex.modulate(&probe);
@@ -1025,14 +1144,26 @@ mod tests {
         }
         swap_us.sort_unstable();
         let median_swap_us = swap_us[swap_us.len() / 2];
-        let budget_us = if cfg!(debug_assertions) { 1500 } else { 200 };
+        // The optimized CI test profile retains debug assertions and the strict budget.
+        let budget_us = if cfg!(debug_assertions)
+            && !matches!(option_env!("CARGO_PROFILE_TEST_OPT_LEVEL"), Some("1"))
+        {
+            1500
+        } else {
+            200
+        };
         assert!(
             median_swap_us < budget_us,
             "FastWeightSnapshot median swap latency {median_swap_us} us exceeded {budget_us} us budget (samples={swap_us:?})"
         );
+        // Public buffers can change even when the same skill is active and no update was counted.
+        target_cortex.fast_weights[0] = 3.25;
+        target_cortex.momentum[0] = -0.0;
+        target_cortex.momentum[dim * dim - 1] = -1.75;
+        pager.swap_to_skill("coder_skill", &mut target_cortex).unwrap();
         assert_eq!(pager.active_skill(), Some("coder_skill"));
         assert_eq!(target_cortex.updates_applied, 0);
-        assert!(target_cortex.momentum.iter().all(|&m| m == 0.0));
+        assert!(target_cortex.momentum.iter().all(|m| m.to_bits() == 0));
 
         // Bit-exact matrix match and identical associative modulation.
         for (a, b) in source_cortex
@@ -1044,6 +1175,70 @@ mod tests {
         }
         let actual_modulated = target_cortex.modulate(&probe);
         assert_eq!(actual_modulated, expected_modulated);
+    }
+
+    #[test]
+    fn snapshot_partition_restores_every_bit_in_both_directions() {
+        let len = 3 * (2 * 64 * 1024 / size_of::<f32>() + 1) + 1;
+        let state: Vec<f32> = [-0.0, f32::from_bits(1), -1.75, 3.25]
+            .into_iter()
+            .cycle()
+            .take(len)
+            .collect();
+        let chunk = len.div_ceil(3);
+
+        for reverse in [false, true] {
+            let mut weights = vec![0.0; len];
+            let mut momentum = vec![-0.0; len];
+            for ((state, weights), momentum) in state
+                .chunks(chunk)
+                .zip(weights.chunks_mut(chunk))
+                .zip(momentum.chunks_mut(chunk))
+            {
+                momentum[0] = 1.75;
+                momentum[momentum.len() - 1] = -1.75;
+                restore_snapshot_queue(state, weights, momentum, reverse, |drain| drain());
+            }
+            assert!(weights.iter().zip(&state).all(|(a, b)| a.to_bits() == b.to_bits()));
+            assert!(momentum.iter().all(|m| m.to_bits() == 0));
+        }
+    }
+
+    #[test]
+    fn concurrent_snapshot_queues_restore_disjoint_uneven_buffers() {
+        use std::{sync::Barrier, thread};
+
+        let start = Barrier::new(2);
+        thread::scope(|scope| {
+            for reverse in [false, true] {
+                let start = &start;
+                scope.spawn(move || {
+                    let len = 17 * 64 * 1024 / size_of::<f32>() + 7;
+                    let value = if reverse { 1.25 } else { -1.75 };
+                    let state: Vec<f32> = [-0.0, f32::from_bits(1), value]
+                        .into_iter()
+                        .cycle()
+                        .take(len)
+                        .collect();
+                    let mut weights = vec![3.25; len];
+                    let mut momentum = vec![-1.75; len];
+                    momentum[0] = -0.0;
+
+                    start.wait();
+                    restore_snapshot_queue(&state, &mut weights, &mut momentum, reverse, |drain| {
+                        thread::scope(|scope| {
+                            for _ in 0..3 {
+                                scope.spawn(drain);
+                            }
+                            drain();
+                        });
+                    });
+
+                    assert!(weights.iter().zip(&state).all(|(a, b)| a.to_bits() == b.to_bits()));
+                    assert!(momentum.iter().all(|m| m.to_bits() == 0));
+                });
+            }
+        });
     }
 
     #[test]

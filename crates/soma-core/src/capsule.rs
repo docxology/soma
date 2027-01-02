@@ -12,8 +12,7 @@ use crate::bundle::{hash_string, is_hash};
 use crate::sig;
 use alloc::collections::BTreeSet;
 use alloc::format;
-use alloc::string::String;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 /// Schema identifier for `soma.capsule/0.1` documents.

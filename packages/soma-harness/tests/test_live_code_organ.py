@@ -14,6 +14,7 @@ from typing import Any, Iterator
 
 import pytest
 import soma_contract as sc
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from soma.bundle import Bundle
 from soma.live_code_organ import (
@@ -230,17 +231,43 @@ def test_mount_and_serve_real_soma_core_holographic_organ(tmp_path: Path) -> Non
         assert status == 200
         assert plain_resp["soma"]["holographic_hits"] == []
 
-        # 4. GET /v1/soma/audit passes 100% on the bundle with the mounted holographic organ.
-        status, audit = _http_json(f"{base_url}/v1/soma/audit", method="GET")
+        # 4. Audit the unsigned, invalidly signed and validly signed forms of the mounted receipt.
+        audit_url = f"{base_url}/v1/soma/audit"
+        (receipt_path,) = (mounted["craft_dir"] / "receipts").glob("*.json")
+        receipt = sc.load(receipt_path, "receipt")
+        assert receipt["attestation"]["level"] == "self"
+        assert "signature" not in receipt
+
+        status, audit = _http_json(audit_url)
+        assert status == 200
+        assert audit["passed"] is True
+        assert audit["critical_failures"] == 0
+        failures = [f for f in audit["findings"] if f["passed"] is not True]
+        assert [(f["check_id"], f["severity"]) for f in failures] == [
+            ("bundle.receipt_signatures", "warning")
+        ], failures
+        assert receipt_path.name in failures[0]["detail"]
+
+        private_key = Ed25519PrivateKey.generate()
+        signed = sc.sign(receipt, private_key.private_bytes_raw().hex())
+        assert sc.content_hash(signed) == sc.content_hash(receipt)
+        signature = signed["signature"]
+        invalid_value = f"{int(signature['value'][:2], 16) ^ 1:02x}{signature['value'][2:]}"
+        invalid = {**signed, "signature": {**signature, "value": invalid_value}}
+        receipt_path.write_text(json.dumps(invalid), encoding="utf-8")
+        status, audit = _http_json(audit_url)
+        assert status == 200
+        assert audit["passed"] is False
+        assert audit["critical_failures"] > 0
+        linkage = next(f for f in audit["findings"] if f["check_id"] == "bundle.receipts_linkage")
+        assert linkage["passed"] is False and linkage["severity"] == "critical"
+        assert "bad signature" in linkage["detail"]
+
+        receipt_path.write_text(json.dumps(signed), encoding="utf-8")
+        status, audit = _http_json(audit_url)
         assert status == 200
         assert audit["passed"] is True
         assert audit["critical_failures"] == 0
         assert len(audit["findings"]) > 0
-        # Local self-attested organ receipts are intentionally unsigned, which
-        # full_audit reports as a non-critical receipt_signatures warning.
-        assert all(
-            f["passed"] is True
-            for f in audit["findings"]
-            if f["severity"] == "critical"
-        )
+        assert all(f["passed"] is True for f in audit["findings"]), audit["findings"]
         assert any("soma-core-holo" in f["check_id"] for f in audit["findings"])

@@ -34,6 +34,11 @@ jobs:
         run: cargo build -p soma-runtime --bins
       - name: Runtime tests
         shell: bash
+        env:
+          # Use optimized code for latency tests with the test profile's safety checks.
+          CARGO_PROFILE_TEST_OPT_LEVEL: '1'
+          # Measure runtime operations without competing test workloads.
+          RUST_TEST_THREADS: '1'
         run: |
           if [ -d ../soma-next ]; then
             cargo test -p soma-runtime
